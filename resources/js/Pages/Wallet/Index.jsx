@@ -89,7 +89,7 @@ export default function Index({ balance }) {
                             <div className="p-5">
                                 <div className="text-xs text-neutral-400">ยอด Point ปัจจุบัน</div>
                                 <div className="flex items-center gap-2 mt-1">
-                                    <span className="material-symbols-outlined text-amber-500">monetization_on</span>
+                                    <span className="text-amber-500 font-bold text-xl">฿</span>
                                     <span className="text-3xl font-bold text-neutral-900">{fmt(balance)}</span>
                                 </div>
                                 <Link

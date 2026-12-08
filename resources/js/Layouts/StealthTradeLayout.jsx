@@ -15,7 +15,7 @@ export default function StealthTradeLayout({ children }) {
     const [lang, setLang] = useState('TH');
     const [menuOpen, setMenuOpen] = useState(false);
 
-    const isMarketplace = ['/market', '/sell', '/items', '/account', '/sellers', '/conversations', '/wallet', '/checkout', '/orders'].some((p) => url.startsWith(p));
+    const isMarketplace = ['/market', '/sell', '/items', '/account', '/sellers', '/conversations', '/wallet', '/checkout', '/orders', '/stealth-dashboard'].some((p) => url.startsWith(p));
 
     return (
         <LangContext.Provider value={{ lang, setLang }}>
@@ -50,7 +50,7 @@ export default function StealthTradeLayout({ children }) {
                                         title="เติม Point"
                                         className="flex items-center gap-1.5 rounded-full bg-neutral-100 px-3.5 py-1.5 text-sm font-semibold text-neutral-900 hover:bg-neutral-200 transition-colors"
                                     >
-                                        <span className="material-symbols-outlined text-[18px] text-amber-500">monetization_on</span>
+                                        <span className="text-amber-500 font-bold">฿</span>
                                         <span>{formatBalance(auth.profile?.balance)}</span>
                                     </Link>
 
