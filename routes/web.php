@@ -1,42 +1,17 @@
 <?php
 
-use App\Http\Controllers\AccountController;
-use App\Http\Controllers\AddressController;
-use App\Http\Controllers\ChatController;
-use App\Http\Controllers\GoogleLoginController;
-use App\Http\Controllers\ItemController;
-use App\Http\Controllers\OrderController;
 use App\Http\Controllers\ProfileController;
-use App\Http\Controllers\SellerController;
-use App\Http\Controllers\WalletController;
-use App\Models\Item;
 use Illuminate\Foundation\Application;
 use Illuminate\Support\Facades\Route;
-use Illuminate\Support\Facades\Storage;
 use Inertia\Inertia;
+use App\Http\Controllers\GoogleLoginController;
 
 Route::get('/', function () {
-    $featuredItems = Item::query()
-        ->with(['images', 'itemType', 'user.profile'])
-        ->where('status', Item::STATUS_AVAILABLE)
-        ->latest()
-        ->limit(8)
-        ->get()
-        ->map(fn (Item $item) => [
-            'id' => $item->id,
-            'name' => $item->name,
-            'price' => $item->price,
-            'item_type' => $item->itemType?->name,
-            'seller_name' => $item->user?->profile?->display_name ?: $item->user?->name,
-            'cover_image' => $item->images->first()?->path,
-        ]);
-
     return Inertia::render('Homepage', [
         'canLogin' => Route::has('login'),
         'canRegister' => Route::has('register'),
         'laravelVersion' => Application::VERSION,
         'phpVersion' => PHP_VERSION,
-        'featuredItems' => $featuredItems,
     ]);
 });
 
@@ -66,62 +41,6 @@ Route::get('/stealth-dashboard', function () {
 Route::get('/dashboard', function () {
     return Inertia::render('Dashboard');
 })->middleware(['auth', 'verified'])->name('dashboard');
-
-// ==========================================
-// Marketplace (Phase 1)
-// ==========================================
-
-// Feed สินค้า (สาธารณะ)
-Route::get('/market', [ItemController::class, 'index'])->name('items.index');
-Route::get('/items/{item}', [ItemController::class, 'show'])->name('items.show');
-Route::get('/sellers/{user}', [SellerController::class, 'show'])->name('sellers.show');
-
-// สตรีมรูปจาก storage (รองรับ R2 ที่เป็น private bucket)
-Route::get('/images/{path}', function (string $path) {
-    abort_unless(Storage::exists($path), 404);
-    return Storage::response($path);
-})->where('path', '.*')->name('images.show');
-
-Route::middleware('auth')->group(function () {
-    // ลงขาย / จัดการสินค้า
-    Route::get('/sell', [ItemController::class, 'create'])->name('items.create');
-    Route::post('/items', [ItemController::class, 'store'])->name('items.store');
-    Route::get('/items/{item}/edit', [ItemController::class, 'edit'])->name('items.edit');
-    Route::post('/items/{item}', [ItemController::class, 'update'])->name('items.update');
-    Route::delete('/items/{item}', [ItemController::class, 'destroy'])->name('items.destroy');
-
-    // บัญชีของฉัน
-    Route::get('/account/profile', [AccountController::class, 'profile'])->name('account.profile');
-    Route::post('/account/profile', [AccountController::class, 'updateProfile'])->name('account.profile.update');
-    Route::get('/account/addresses', [AddressController::class, 'index'])->name('account.addresses');
-    Route::post('/account/addresses', [AddressController::class, 'store'])->name('account.addresses.store');
-    Route::patch('/account/addresses/{address}', [AddressController::class, 'update'])->name('account.addresses.update');
-    Route::patch('/account/addresses/{address}/default', [AddressController::class, 'makeDefault'])->name('account.addresses.default');
-    Route::delete('/account/addresses/{address}', [AddressController::class, 'destroy'])->name('account.addresses.destroy');
-    Route::get('/account/items', [ItemController::class, 'myItems'])->name('account.items');
-    Route::patch('/account/items/{item}/status', [ItemController::class, 'updateStatus'])->name('account.items.status');
-
-    // Wallet / Point
-    Route::get('/wallet', [WalletController::class, 'index'])->name('wallet.index');
-    Route::get('/wallet/checkout', [WalletController::class, 'checkout'])->name('wallet.checkout');
-    Route::post('/wallet/topup', [WalletController::class, 'topup'])->name('wallet.topup');
-    Route::get('/wallet/success', [WalletController::class, 'success'])->name('wallet.success');
-
-    // Orders / การซื้อขาย
-    Route::get('/checkout/{item}', [OrderController::class, 'checkout'])->name('orders.checkout');
-    Route::post('/orders', [OrderController::class, 'store'])->name('orders.store');
-    Route::get('/orders/success/{order}', [OrderController::class, 'success'])->name('orders.success');
-    Route::get('/account/orders', [OrderController::class, 'myOrders'])->name('account.orders');
-    Route::patch('/orders/{order}/advance', [OrderController::class, 'advance'])->name('orders.advance');
-
-    // แชท
-    Route::post('/items/{item}/chat', [ChatController::class, 'start'])->name('chat.start');
-    Route::get('/conversations', [ChatController::class, 'index'])->name('chat.index');
-    Route::get('/conversations/unread', [ChatController::class, 'unread'])->name('chat.unread');
-    Route::get('/conversations/{conversation}', [ChatController::class, 'show'])->name('chat.show');
-    Route::post('/conversations/{conversation}/messages', [ChatController::class, 'send'])->name('chat.send');
-    Route::get('/conversations/{conversation}/messages', [ChatController::class, 'messages'])->name('chat.messages');
-});
 
 // Minigame Route
 Route::get('/minigame', function () {
@@ -159,11 +78,11 @@ Route::get('/upload-drive', function () {
 });
 
 Route::get('/minigameball', function () {
-    return Inertia::render('MiniGame');
+    return Inertia::render('minigame_ball');
 })->name('minigameball');
 
 Route::get('/minigamecave', function () {
-    return Inertia::render('MiniGameCave');
+    return Inertia::render('minigame_cave');
 })->name('minigamecave');
 
 Route::get('/lab0', function () {
@@ -171,11 +90,11 @@ Route::get('/lab0', function () {
 })->name('lab0');
 
 Route::get('/minigame_cipher', function () {
-    return Inertia::render('MiniGameCipher');
+    return Inertia::render('minigame_cipher');
 })->name('minigame_cipher');
 
 Route::get('/minigame_commitreveal', function () {
-    return Inertia::render('Lab4');
+    return Inertia::render('minigame_commitreveal');
 })->name('minigame_commitreveal');
 
 Route::get('/lab5', function () {

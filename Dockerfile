@@ -11,11 +11,6 @@ RUN apt-get update && apt-get install -y \
     && apt-get install -y nodejs \
     && docker-php-ext-install pdo pdo_pgsql
 
-# ตั้งค่า PHP upload limits (รองรับรูปสินค้าขนาดใหญ่ขึ้น)
-RUN echo "upload_max_filesize=20M" > /usr/local/etc/php/conf.d/uploads.ini \
-    && echo "post_max_size=60M" >> /usr/local/etc/php/conf.d/uploads.ini \
-    && echo "memory_limit=256M" >> /usr/local/etc/php/conf.d/uploads.ini
-
 # 2. เปิดใช้งาน mod_rewrite ของ Apache
 RUN a2enmod rewrite
 
@@ -38,5 +33,5 @@ RUN npm run build
 # 7. ตั้งค่าสิทธิ์โฟลเดอร์ให้ Laravel เขียนไฟล์ได้
 RUN chown -R www-data:www-data /var/www/html/storage /var/www/html/bootstrap/cache
 
-# 8. รัน Migration + Seed หมวดหมู่ + Start Apache
-CMD php artisan migrate --force && php artisan db:seed --class=ItemTypeSeeder --force && apache2-foreground
+# 8. รัน Migration และ Start Apache
+CMD php artisan migrate --force && apache2-foreground
