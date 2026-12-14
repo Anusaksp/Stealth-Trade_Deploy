@@ -10,6 +10,7 @@ class ItemImage extends Model
     protected $fillable = [
         'item_id',
         'path',
+        'angle',
         'sort_order',
     ];
 

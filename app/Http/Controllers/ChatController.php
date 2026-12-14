@@ -48,7 +48,7 @@ class ChatController extends Controller
                 ],
                 'other_user' => [
                     'id' => $other->id,
-                    'name' => $other->profile?->display_name ?: $other->name,
+                    'name' => $this->aliasFor($user, $conversation, $other),
                 ],
                 'messages' => $conversation->messages->map(fn ($m) => [
                     'id' => $m->id,
@@ -149,7 +149,7 @@ class ChatController extends Controller
                     ],
                     'other_user' => [
                         'id' => $other->id,
-                        'name' => $other->profile?->display_name ?: $other->name,
+                        'name' => $this->aliasFor($user, $c, $other),
                     ],
                     'last_message' => $c->lastMessage?->body,
                     'last_message_at' => $c->last_message_at?->toISOString(),
@@ -182,7 +182,7 @@ class ChatController extends Controller
 
                 return [
                     'id' => $c->id,
-                    'other_user' => $other->profile?->display_name ?: $other->name,
+                    'other_user' => $this->aliasFor($user, $c, $other),
                     'item_name' => $c->item->name,
                     'unread' => $c->unread_count,
                 ];
@@ -209,5 +209,13 @@ class ChatController extends Controller
             ->where('sender_id', '!=', $user->id)
             ->whereNull('read_at')
             ->update(['read_at' => now()]);
+    }
+
+    /** นามแฝงของอีกฝ่าย: ผู้ซื้อเห็นชื่อร้าน, ผู้ขายเห็น "ผู้ซื้อนิรนาม #B-xxxx" */
+    private function aliasFor(\App\Models\User $viewer, $conversation, ?\App\Models\User $other): string
+    {
+        return $conversation->buyer_id === $viewer->id
+            ? \App\Support\Anon::shopName($other)
+            : \App\Support\Anon::buyerName($other);
     }
 }

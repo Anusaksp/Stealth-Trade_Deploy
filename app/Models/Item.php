@@ -2,9 +2,11 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
 class Item extends Model
@@ -15,6 +17,26 @@ class Item extends Model
     public const STATUS_RESERVED = 'reserved';
     public const STATUS_SOLD = 'sold';
     public const STATUS_DELETED = 'deleted';
+    /** ผู้ขายแจ้งว่าไม่มีของแล้ว (จากชาเลนจ์) */
+    public const STATUS_CLOSED = 'closed';
+
+    public const PROOF_UNPROVEN = 'unproven';
+    public const PROOF_PENDING = 'pending';
+    public const PROOF_PROOFED = 'proofed';
+    public const PROOF_NEEDS_MORE = 'needs_more';
+    public const PROOF_REJECTED = 'rejected';
+    public const PROOF_REVOKED = 'revoked';
+
+    /** สถานะที่ผู้ขายเริ่มคำขอพิสูจน์ใหม่ได้ (แอดมินตรวจครั้งเดียว — proofed/pending ห้าม) */
+    public const PROOF_STARTABLE = [
+        self::PROOF_UNPROVEN, self::PROOF_NEEDS_MORE, self::PROOF_REJECTED, self::PROOF_REVOKED,
+    ];
+
+    /** มุมรูปตอนลงขาย */
+    public const PHOTO_ANGLES = ['front', 'back', 'side', 'defect_serial'];
+
+    /** พลาดชาเลนจ์ครบเท่านี้ → ป้ายพิสูจน์หลุด */
+    public const MAX_MISSED_CHALLENGES = 2;
 
     protected $fillable = [
         'user_id',
@@ -24,12 +46,29 @@ class Item extends Model
         'price',
         'description',
         'status',
+        'proof_status',
+        'proof_confidence',
+        'proofed_at',
+        'proof_suspended_at',
+        'missed_challenges',
+        'no_defects',
+    ];
+
+    protected $attributes = [
+        'proof_status' => self::PROOF_UNPROVEN,
+        'missed_challenges' => 0,
+        'no_defects' => false,
     ];
 
     protected function casts(): array
     {
         return [
             'price' => 'decimal:2',
+            'proof_confidence' => 'integer',
+            'proofed_at' => 'datetime',
+            'proof_suspended_at' => 'datetime',
+            'missed_challenges' => 'integer',
+            'no_defects' => 'boolean',
         ];
     }
 
@@ -53,8 +92,54 @@ class Item extends Model
         return $this->hasMany(ItemImage::class)->orderBy('sort_order');
     }
 
+    public function defects(): HasMany
+    {
+        return $this->hasMany(ItemDefect::class)->orderBy('id');
+    }
+
+    public function proofRequests(): HasMany
+    {
+        return $this->hasMany(ProofRequest::class);
+    }
+
+    /** ชุดรูปต้นแบบ = คำขอล่าสุดที่แอดมินอนุมัติ */
+    public function approvedProofRequest(): HasOne
+    {
+        return $this->hasOne(ProofRequest::class)
+            ->where('status', ProofRequest::STATUS_APPROVED)
+            ->latestOfMany('reviewed_at');
+    }
+
+    public function challenges(): HasMany
+    {
+        return $this->hasMany(Challenge::class);
+    }
+
+    /**
+     * สินค้าที่พิสูจน์แล้ว (ป้ายยังไม่ถูกพัก) ขึ้นก่อน เรียงตามความมั่นใจมาก → น้อย
+     * ที่เหลือ (ยังไม่พิสูจน์/รออนุมัติ/ถูกพัก) ต่อท้าย
+     */
+    public function scopeOrderByProofConfidence(Builder $query): Builder
+    {
+        return $query->orderByRaw(
+            'CASE WHEN proof_status = ? AND proof_suspended_at IS NULL THEN COALESCE(proof_confidence, 0) ELSE -1 END DESC',
+            [self::PROOF_PROOFED],
+        );
+    }
+
     public function coverImage(): ?ItemImage
     {
         return $this->images->first();
+    }
+
+    /** ป้าย "พิสูจน์แล้ว" แสดงต่อผู้ซื้อ (ไม่แสดงถ้าถูกพักเพราะชาเลนจ์ไม่ผ่าน) */
+    public function hasActiveProof(): bool
+    {
+        return $this->proof_status === self::PROOF_PROOFED && $this->proof_suspended_at === null;
+    }
+
+    public function canStartProof(): bool
+    {
+        return in_array($this->proof_status, self::PROOF_STARTABLE, true);
     }
 }

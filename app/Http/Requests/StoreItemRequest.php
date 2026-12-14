@@ -2,7 +2,10 @@
 
 namespace App\Http\Requests;
 
+use App\Models\Item;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
+use Illuminate\Validation\Validator;
 
 class StoreItemRequest extends FormRequest
 {
@@ -13,25 +16,57 @@ class StoreItemRequest extends FormRequest
 
     public function rules(): array
     {
-        return [
+        $rules = [
             'name' => ['required', 'string', 'max:255'],
             'price' => ['required', 'numeric', 'min:0.01', 'max:9999999999.99'],
-            'description' => ['nullable', 'string'],
+            'description' => ['required', 'string', 'max:5000'],
             'item_type_id' => ['required', 'integer', 'exists:item_types,id'],
-            'pickup_address_id' => ['nullable', 'integer', 'exists:addresses,id'],
-            'images' => ['required', 'array', 'min:1', 'max:5'],
-            'images.*' => ['image', 'max:10240'],
+            // ที่อยู่ต้องเป็นของผู้ขายเอง
+            'pickup_address_id' => [
+                'nullable', 'integer',
+                Rule::exists('addresses', 'id')->where('user_id', $this->user()?->id),
+            ],
+            'no_defects' => ['boolean'],
+            'defects' => ['array', 'max:20'],
+            'defects.*.description' => ['required', 'string', 'max:255'],
+            'defects.*.position' => ['nullable', 'string', 'max:100'],
+            'photos' => ['required', 'array'],
+        ];
+
+        // รูปตอนลงขายบังคับครบ 4 มุม (อัปโหลดจากเครื่องได้ — server re-encode ลบ GPS)
+        foreach (Item::PHOTO_ANGLES as $angle) {
+            $rules["photos.$angle"] = ['required', 'image', 'mimes:jpeg,jpg,png,webp', 'max:10240'];
+        }
+
+        return $rules;
+    }
+
+    public function after(): array
+    {
+        return [
+            function (Validator $validator) {
+                $defects = array_filter(
+                    (array) $this->input('defects', []),
+                    fn ($d) => is_array($d) && trim((string) ($d['description'] ?? '')) !== '',
+                );
+
+                if (! $this->boolean('no_defects') && count($defects) === 0) {
+                    $validator->errors()->add('defects', 'ต้องแจ้งตำหนิอย่างน้อย 1 รายการ หรือติ๊ก "สินค้าไม่มีตำหนิ"');
+                }
+            },
         ];
     }
 
     public function messages(): array
     {
         return [
-            'images.required' => 'ต้องอัปโหลดรูปอย่างน้อย 1 รูป',
-            'images.min' => 'ต้องมีรูปอย่างน้อย 1 รูป',
-            'images.max' => 'อัปโหลดได้สูงสุด 5 รูป',
-            'images.*.image' => 'ไฟล์ต้องเป็นรูปภาพเท่านั้น',
-            'images.*.max' => 'รูปต้องมีขนาดไม่เกิน 10MB',
+            'description.required' => 'กรอกรายละเอียดสินค้า',
+            'photos.required' => 'ต้องมีรูปสินค้าครบ 4 มุม',
+            'photos.*.required' => 'ต้องมีรูปมุมนี้',
+            'photos.*.image' => 'ไฟล์ต้องเป็นรูปภาพเท่านั้น',
+            'photos.*.mimes' => 'รองรับเฉพาะ JPG, PNG, WEBP',
+            'photos.*.max' => 'รูปต้องมีขนาดไม่เกิน 10MB',
+            'defects.*.description.required' => 'กรอกคำอธิบายตำหนิ',
         ];
     }
 }

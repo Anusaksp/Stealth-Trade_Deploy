@@ -2,6 +2,7 @@ import { Head, Link, useForm } from '@inertiajs/react';
 import { useState } from 'react';
 import StealthTradeLayout from '@/Layouts/StealthTradeLayout';
 import MarketHeader from '@/Components/MarketHeader';
+import { Icon, ProofPill, fmtHMS, publicStatus, useCountdown } from '@/Components/Proof/ui';
 
 function formatPrice(price) {
     return Number(price).toLocaleString('th-TH', { maximumFractionDigits: 2 });
@@ -11,7 +12,34 @@ const STATUS_LABEL = {
     available: { text: 'ขายอยู่', cls: 'bg-neutral-100 text-neutral-900' },
     reserved: { text: 'จองแล้ว', cls: 'bg-amber-50 text-amber-700' },
     sold: { text: 'ขายแล้ว', cls: 'bg-neutral-900 text-white' },
+    closed: { text: 'ปิดประกาศ', cls: 'bg-neutral-100 text-neutral-500' },
 };
+
+const PROOF_TABS = [
+    { key: 'all', label: 'ทั้งหมด', count: 'all' },
+    { key: 'unproven', label: 'ยังไม่พิสูจน์', count: 'unproven' },
+    { key: 'pending', label: 'รออนุมัติ', count: 'pending' },
+    { key: 'proofed', label: 'พิสูจน์แล้ว', count: 'proofed' },
+];
+
+function ChallengeAlert({ c }) {
+    const left = useCountdown(c.expires_at);
+    return (
+        <Link
+            href={route('seller.challenges.show', c.id)}
+            className="flex items-center gap-3 bg-white border-[3px] border-neutral-900 rounded-2xl p-3.5 hover:bg-neutral-50"
+        >
+            <span className="w-10 h-10 rounded-full bg-neutral-900 text-white flex items-center justify-center shrink-0">
+                <Icon name="casino" size={20} />
+            </span>
+            <div className="flex-1 min-w-0">
+                <div className="text-sm font-semibold text-neutral-900 truncate">ผู้ซื้อนิรนามชาเลนจ์ "{c.item_name}"</div>
+                <div className="text-xs text-neutral-500 font-mono">#{c.label} · เหลือ {fmtHMS(left)}</div>
+            </div>
+            <span className="text-xs font-semibold text-neutral-900 shrink-0">ตอบ</span>
+        </Link>
+    );
+}
 
 const ORDER_STATUS = {
     pending_shipment: { label: 'ที่ต้องจัดส่ง', detail: 'รอร้านค้าจัดเตรียมสินค้า', cls: 'bg-amber-50 text-amber-700', next: 'ยืนยันจัดส่งแล้ว' },
@@ -60,8 +88,9 @@ function Row({ item }) {
 
             <div className="flex-1 min-w-0">
                 <div className="flex items-center gap-2 flex-wrap">
-                    <span className="font-semibold text-neutral-900">{item.name}</span>
+                    <Link href={route('items.show', item.id)} className="font-semibold text-neutral-900 hover:underline">{item.name}</Link>
                     <span className={`text-xs px-2 py-0.5 rounded-full ${status.cls}`}>{status.text}</span>
+                    <ProofPill status={publicStatus(item.proof?.internal_status)} confidence={item.proof?.confidence} />
                 </div>
                 <div className="text-neutral-900 font-bold mt-0.5">฿{formatPrice(item.price)}</div>
                 {item.item_type && <div className="text-xs text-neutral-400 mt-1">{item.item_type}</div>}
@@ -74,6 +103,17 @@ function Row({ item }) {
             </div>
 
             <div className="flex flex-col items-end gap-2 shrink-0">
+                {item.proof?.can_start && item.status === 'available' && (
+                    <Link
+                        href={route('items.proof.intro', item.id)}
+                        className="flex items-center gap-1 text-xs font-semibold text-white bg-neutral-900 px-3.5 py-1.5 rounded-full hover:bg-black"
+                    >
+                        <Icon name="verified_user" size={15} /> พิสูจน์
+                    </Link>
+                )}
+                {item.proof?.internal_status === 'pending' && (
+                    <Link href={route('items.proof.review', item.id)} className="text-xs text-neutral-600 underline">ดูสถานะคำขอ</Link>
+                )}
                 <div className="flex gap-1.5">
                     {statusBtn('available', 'ขายอยู่')}
                     {statusBtn('sold', 'ขายแล้ว')}
@@ -142,11 +182,14 @@ function SellingOrderRow({ order }) {
     );
 }
 
-export default function Items({ items, counts, myItemCount, sellingOrders }) {
+export default function Items({ items, counts, myItemCount, sellingOrders, pendingChallenges = [], adminQueueCount = null, unprovenCount = 0 }) {
     const list = items?.data ?? [];
     const [tab, setTab] = useState('items');
     const [filter, setFilter] = useState('all');
-    const filtered = filter === 'all' ? list : list.filter((i) => i.status === filter);
+    const [proofTab, setProofTab] = useState('all');
+    const filtered = list
+        .filter((i) => filter === 'all' || i.status === filter)
+        .filter((i) => proofTab === 'all' || publicStatus(i.proof?.internal_status) === proofTab);
 
     const chips = [
         { key: 'all', label: `ทั้งหมด (${counts?.all ?? 0})` },
@@ -160,6 +203,41 @@ export default function Items({ items, counts, myItemCount, sellingOrders }) {
 
             <div className="mx-auto w-full max-w-6xl px-4 py-6">
                 <MarketHeader active="mine" myItemCount={myItemCount} />
+
+                {adminQueueCount !== null && (
+                    <Link
+                        href={route('admin.proofs.index')}
+                        className="flex items-center gap-3 bg-white border border-neutral-200 rounded-2xl p-3.5 mb-3 hover:border-neutral-400"
+                    >
+                        <Icon name="admin_panel_settings" size={22} />
+                        <span className="text-sm font-semibold text-neutral-900 flex-1">คิวตรวจพิสูจน์ (แอดมิน)</span>
+                        <span className="font-mono text-sm font-bold">{adminQueueCount}</span>
+                        <Icon name="chevron_right" size={20} className="text-neutral-400" />
+                    </Link>
+                )}
+
+                {pendingChallenges.length > 0 && (
+                    <div className="space-y-2 mb-3">
+                        {pendingChallenges.map((c) => <ChallengeAlert key={c.id} c={c} />)}
+                    </div>
+                )}
+
+                {unprovenCount > 0 && (
+                    <div className="bg-neutral-900 text-white rounded-2xl px-4 py-3.5 mb-6 flex items-center gap-3">
+                        <Icon name="verified_user" size={22} />
+                        <div className="flex-1 min-w-0">
+                            <div className="text-sm font-semibold">สินค้า {unprovenCount} รายการยังไม่ได้พิสูจน์</div>
+                            <div className="text-xs text-white/60">พิสูจน์บนมือถือ ใช้เวลาประมาณ 5 นาที · ผู้ซื้อมั่นใจขึ้น</div>
+                        </div>
+                        <button
+                            type="button"
+                            onClick={() => { setTab('items'); setProofTab('unproven'); }}
+                            className="text-xs font-semibold bg-white text-neutral-900 rounded-full px-3.5 py-1.5 shrink-0"
+                        >
+                            ดูรายการ
+                        </button>
+                    </div>
+                )}
 
                 {/* Sub tabs */}
                 <div className="inline-flex items-center gap-1 bg-neutral-100 rounded-full p-1 mb-6">
@@ -205,7 +283,22 @@ export default function Items({ items, counts, myItemCount, sellingOrders }) {
                             </Link>
                         </div>
 
-                        <div className="flex gap-2 mb-4">
+                        <div className="inline-flex items-center gap-1 bg-neutral-100 rounded-full p-1 mb-3 max-w-full overflow-x-auto">
+                            {PROOF_TABS.map((t) => (
+                                <button
+                                    key={t.key}
+                                    type="button"
+                                    onClick={() => setProofTab(t.key)}
+                                    className={`shrink-0 px-3.5 py-1.5 rounded-full text-sm font-medium transition-colors ${
+                                        proofTab === t.key ? 'bg-white text-neutral-900 shadow-sm border border-neutral-200' : 'text-neutral-500 hover:text-neutral-900'
+                                    }`}
+                                >
+                                    {t.label} ({counts?.[t.count] ?? 0})
+                                </button>
+                            ))}
+                        </div>
+
+                        <div className="flex gap-2 mb-4 flex-wrap">
                             {chips.map((c) => (
                                 <button
                                     key={c.key}

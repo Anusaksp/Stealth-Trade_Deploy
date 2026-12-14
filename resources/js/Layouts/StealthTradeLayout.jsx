@@ -1,6 +1,7 @@
 import { Link, usePage } from '@inertiajs/react';
 import { useState, createContext, useContext } from 'react';
 import PageBackground from '@/Components/PageBackground';
+import SystemInbox from '@/Components/SystemInbox';
 
 const formatBalance = (n) =>
     Number(n ?? 0).toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -10,12 +11,12 @@ export const LangContext = createContext();
 export const useLang = () => useContext(LangContext);
 
 export default function StealthTradeLayout({ children }) {
-    const { auth } = usePage().props;
+    const { auth, admin } = usePage().props;
     const { url } = usePage();
     const [lang, setLang] = useState('TH');
     const [menuOpen, setMenuOpen] = useState(false);
 
-    const isMarketplace = ['/market', '/sell', '/items', '/account', '/sellers', '/conversations', '/wallet', '/checkout', '/orders', '/stealth-dashboard'].some((p) => url.startsWith(p));
+    const isMarketplace = ['/market', '/sell', '/items', '/account', '/sellers', '/conversations', '/wallet', '/checkout', '/orders', '/stealth-dashboard', '/challenges', '/seller/', '/admin'].some((p) => url.startsWith(p));
 
     return (
         <LangContext.Provider value={{ lang, setLang }}>
@@ -54,6 +55,9 @@ export default function StealthTradeLayout({ children }) {
                                         <span>{formatBalance(auth.profile?.balance)}</span>
                                     </Link>
 
+                                    {/* กล่องข้อความของระบบ */}
+                                    <SystemInbox />
+
                                     <div className="relative">
                                         <button
                                             type="button"
@@ -66,6 +70,10 @@ export default function StealthTradeLayout({ children }) {
                                                 <span className="material-symbols-outlined text-[20px]">person</span>
                                             )}
                                         </button>
+                                        {/* แอดมิน: มีงานรอตรวจ → จุดบนรูปโปรไฟล์ */}
+                                        {admin?.queue > 0 && (
+                                            <span className="pointer-events-none absolute -top-0.5 -right-0.5 w-3 h-3 rounded-full bg-neutral-900 ring-2 ring-white" />
+                                        )}
 
                                         {menuOpen && (
                                             <>
@@ -86,6 +94,20 @@ export default function StealthTradeLayout({ children }) {
                                                     <Link href={route('account.addresses')} className="flex items-center gap-2.5 px-4 py-2 text-sm text-neutral-700 hover:bg-neutral-50">
                                                         <span className="material-symbols-outlined text-[18px]">location_on</span> ที่อยู่จัดส่ง
                                                     </Link>
+                                                    {admin && (
+                                                        <>
+                                                            <div className="border-t border-neutral-100 my-1.5" />
+                                                            <Link href={route('admin.proofs.index')} className="flex items-center gap-2.5 px-4 py-2 text-sm text-neutral-700 hover:bg-neutral-50">
+                                                                <span className="material-symbols-outlined text-[18px]">admin_panel_settings</span>
+                                                                <span className="flex-1">ตรวจพิสูจน์ (แอดมิน)</span>
+                                                                {admin.queue > 0 && (
+                                                                    <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-neutral-900 text-white text-[11px] font-bold leading-5 text-center">
+                                                                        {admin.queue}
+                                                                    </span>
+                                                                )}
+                                                            </Link>
+                                                        </>
+                                                    )}
                                                     <div className="border-t border-neutral-100 my-1.5" />
                                                     <Link
                                                         href={route('logout')}

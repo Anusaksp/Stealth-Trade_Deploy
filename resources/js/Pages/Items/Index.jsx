@@ -2,6 +2,7 @@ import { Head, Link, router } from '@inertiajs/react';
 import { useState } from 'react';
 import StealthTradeLayout from '@/Layouts/StealthTradeLayout';
 import MarketHeader from '@/Components/MarketHeader';
+import { ProofPill } from '@/Components/Proof/ui';
 
 function formatPrice(price) {
     return Number(price).toLocaleString('th-TH', { maximumFractionDigits: 2 });
@@ -14,7 +15,14 @@ function ItemCard({ item }) {
             href={route('items.show', item.id)}
             className="group bg-white rounded-2xl border border-neutral-200 shadow-sm hover:shadow-md hover:border-neutral-300 transition-all overflow-hidden flex flex-col"
         >
-            <div className="aspect-square bg-neutral-100 overflow-hidden">
+            <div className="relative aspect-square bg-neutral-100 overflow-hidden">
+                {['proofed', 'pending'].includes(item.proof?.status) && (
+                    <ProofPill
+                        status={item.proof.status}
+                        confidence={item.proof.confidence}
+                        className="absolute left-2 top-2 z-10 shadow-sm"
+                    />
+                )}
                 {cover ? (
                     <img
                         src={`/images/${cover}`}
@@ -29,7 +37,7 @@ function ItemCard({ item }) {
             <div className="p-3.5 flex flex-col gap-1">
                 <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-1 text-xs text-neutral-500 min-w-0">
-                        <span className="material-symbols-outlined text-[15px] text-emerald-600 shrink-0">verified</span>
+                        <span className="material-symbols-outlined text-[15px] text-neutral-400 shrink-0">storefront</span>
                         <span className="truncate">{item.seller_name}</span>
                     </div>
                     {item.item_type && (
@@ -179,7 +187,7 @@ export default function Index({ items, filters, itemTypes, myItemCount }) {
                             onChange={onSortChange}
                             className="rounded-lg border border-neutral-300 bg-white text-neutral-800 px-2.5 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-neutral-500"
                         >
-                            <option value="recommended">แนะนำล่าสุด</option>
+                            <option value="recommended">แนะนำ · พิสูจน์แล้วก่อน</option>
                             <option value="price_asc">ราคาต่ำ → สูง</option>
                             <option value="price_desc">ราคาสูง → ต่ำ</option>
                         </select>

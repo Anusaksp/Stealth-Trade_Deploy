@@ -17,10 +17,15 @@ return Application::configure(basePath: dirname(__DIR__))
             \Illuminate\Http\Middleware\AddLinkHeadersForPreloadedAssets::class,
         ]);
 
-        //
+        $middleware->alias([
+            'mobile' => \App\Http\Middleware\EnsureMobileDevice::class,
+            'admin' => \App\Http\Middleware\EnsureAdmin::class,
+        ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         $exceptions->shouldRenderJsonWhen(
-            fn (Request $request) => $request->is('api/*'),
+            // capture/* = อัปโหลดจากกล้องในแอป, notifications* = กล่องข้อความใน header (axios) → error เป็น JSON
+            fn (Request $request) => $request->is('api/*') || $request->is('capture/*')
+                || ($request->is('notifications', 'notifications/*') && $request->expectsJson()),
         );
     })->create();

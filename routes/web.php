@@ -2,14 +2,23 @@
 
 use App\Http\Controllers\AccountController;
 use App\Http\Controllers\AddressController;
+use App\Http\Controllers\Admin\ProofReviewController;
+use App\Http\Controllers\CaptureController;
+use App\Http\Controllers\ChallengeController;
 use App\Http\Controllers\ChatController;
 use App\Http\Controllers\GoogleLoginController;
+use App\Http\Controllers\HandoffStatusController;
 use App\Http\Controllers\ItemController;
+use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\OrderController;
 use App\Http\Controllers\ProfileController;
+use App\Http\Controllers\ProofController;
+use App\Http\Controllers\ProofPhotoController;
+use App\Http\Controllers\SellerChallengeController;
 use App\Http\Controllers\SellerController;
 use App\Http\Controllers\WalletController;
 use App\Models\Item;
+use App\Support\Anon;
 use Illuminate\Foundation\Application;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Storage;
@@ -27,7 +36,7 @@ Route::get('/', function () {
             'name' => $item->name,
             'price' => $item->price,
             'item_type' => $item->itemType?->name,
-            'seller_name' => $item->user?->profile?->display_name ?: $item->user?->name,
+            'seller_name' => Anon::shopName($item->user),
             'cover_image' => $item->images->first()?->path,
         ]);
 
@@ -77,10 +86,18 @@ Route::get('/items/{item}', [ItemController::class, 'show'])->name('items.show')
 Route::get('/sellers/{user}', [SellerController::class, 'show'])->name('sellers.show');
 
 // สตรีมรูปจาก storage (รองรับ R2 ที่เป็น private bucket)
+// เปิดสาธารณะเฉพาะรูปสินค้า/อวาตาร์ — รูปพิสูจน์ (proofs/) ต้องผ่าน /proof-photos ที่ตรวจสิทธิ์
 Route::get('/images/{path}', function (string $path) {
+    abort_if(str_contains($path, '..'), 404);
+    abort_unless(str_starts_with($path, 'items/') || str_starts_with($path, 'avatars/'), 404);
     abort_unless(Storage::exists($path), 404);
     return Storage::response($path);
 })->where('path', '.*')->name('images.show');
+
+// QR จากคอมพิวเตอร์ → เปิดต่อบนมือถือ (token ใช้ครั้งเดียว 10 นาที)
+Route::get('/proof/{item}/start', [ProofController::class, 'handoff'])
+    ->middleware('throttle:20,1')
+    ->name('proof.handoff');
 
 Route::middleware('auth')->group(function () {
     // ลงขาย / จัดการสินค้า
@@ -100,6 +117,46 @@ Route::middleware('auth')->group(function () {
     Route::delete('/account/addresses/{address}', [AddressController::class, 'destroy'])->name('account.addresses.destroy');
     Route::get('/account/items', [ItemController::class, 'myItems'])->name('account.items');
     Route::patch('/account/items/{item}/status', [ItemController::class, 'updateStatus'])->name('account.items.status');
+
+    // กล่องข้อความของระบบ (header) — เฉพาะแจ้งเตือนจากระบบ
+    Route::get('/notifications', [NotificationController::class, 'index'])->name('notifications.index');
+    Route::post('/notifications/read-all', [NotificationController::class, 'readAll'])->name('notifications.readAll');
+    Route::post('/notifications/{id}/open', [NotificationController::class, 'open'])->name('notifications.open');
+
+    // Proof Stock (ผู้ขาย) — กล้องเปิดได้เฉพาะมือถือ (desktop → หน้า QR)
+    Route::get('/items/{item}/proof', [ProofController::class, 'intro'])->name('items.proof.intro');
+    Route::post('/items/{item}/proof/start', [ProofController::class, 'start'])->name('items.proof.start');
+    Route::get('/items/{item}/proof/capture', [ProofController::class, 'capture'])->middleware('mobile')->name('items.proof.capture');
+    Route::get('/items/{item}/proof/status', [HandoffStatusController::class, 'proof'])->name('items.proof.status');
+    Route::get('/items/{item}/proof/review', [ProofController::class, 'review'])->name('items.proof.review');
+    Route::post('/items/{item}/proof/submit', [ProofController::class, 'submit'])->name('items.proof.submit');
+
+    // รับเฟรมจากกล้องในแอป (ต้องมี capture token)
+    Route::post('/capture/{token}', [CaptureController::class, 'store'])
+        ->middleware(['mobile', 'throttle:30,1'])
+        ->name('capture.store');
+    Route::get('/proof-photos/{photo}', [ProofPhotoController::class, 'show'])->name('proof-photos.show');
+
+    // ชาเลนจ์ (ผู้ซื้อ)
+    Route::post('/items/{item}/challenges', [ChallengeController::class, 'store'])
+        ->middleware('throttle:10,1')
+        ->name('challenges.store');
+    Route::get('/challenges/{challenge}', [ChallengeController::class, 'show'])->name('challenges.show');
+
+    // ชาเลนจ์ (ผู้ขาย)
+    Route::get('/seller/challenges/{challenge}', [SellerChallengeController::class, 'show'])->name('seller.challenges.show');
+    Route::get('/seller/challenges/{challenge}/capture', [SellerChallengeController::class, 'capture'])->middleware('mobile')->name('seller.challenges.capture');
+    Route::get('/seller/challenges/{challenge}/status', [HandoffStatusController::class, 'challenge'])->name('seller.challenges.status');
+    Route::post('/seller/challenges/{challenge}/submit', [SellerChallengeController::class, 'submit'])->name('seller.challenges.submit');
+    Route::post('/seller/challenges/{challenge}/withdraw', [SellerChallengeController::class, 'withdraw'])->name('seller.challenges.withdraw');
+
+    // แอดมิน — ตรวจพิสูจน์ครั้งแรก
+    Route::middleware('admin')->prefix('admin')->name('admin.')->group(function () {
+        Route::get('/proofs', [ProofReviewController::class, 'index'])->name('proofs.index');
+        Route::get('/proofs/{proofRequest}', [ProofReviewController::class, 'show'])->name('proofs.show');
+        Route::post('/proofs/{proofRequest}/decide', [ProofReviewController::class, 'decide'])->name('proofs.decide');
+        Route::post('/challenges/{challenge}/resolve', [ProofReviewController::class, 'resolveChallenge'])->name('challenges.resolve');
+    });
 
     // Wallet / Point
     Route::get('/wallet', [WalletController::class, 'index'])->name('wallet.index');

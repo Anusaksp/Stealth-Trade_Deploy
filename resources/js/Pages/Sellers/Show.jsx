@@ -80,9 +80,6 @@ export default function Show({ seller, items }) {
 
                             <h1 className="text-2xl font-bold text-neutral-900 mt-1">
                                 {seller.name}
-                                {seller.real_name && seller.real_name !== seller.name && (
-                                    <span className="text-neutral-400 font-normal text-base ml-2">({seller.real_name})</span>
-                                )}
                             </h1>
 
                             {seller.member_since && (

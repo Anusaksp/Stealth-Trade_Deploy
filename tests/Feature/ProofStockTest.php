@@ -1,0 +1,312 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\HandoffToken;
+use App\Models\Item;
+use App\Models\ItemType;
+use App\Models\ProofPhoto;
+use App\Models\ProofRequest;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Storage;
+use Inertia\Testing\AssertableInertia as Assert;
+use Tests\Concerns\ProofStockHelpers;
+use Tests\TestCase;
+
+class ProofStockTest extends TestCase
+{
+    use ProofStockHelpers, RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        Storage::fake();
+        $this->withoutVite();
+    }
+
+    private function listingPayload(array $override = []): array
+    {
+        $type = ItemType::firstOrCreate(['slug' => 'books'], ['name' => 'หนังสือ']);
+
+        return array_merge([
+            'name' => 'หนังสือหายาก',
+            'price' => '450',
+            'item_type_id' => $type->id,
+            'description' => 'สภาพดี',
+            'no_defects' => '0',
+            'defects' => [['description' => 'มุมปกพับ', 'position' => 'มุมขวาบน']],
+            'photos' => [
+                'front' => $this->jpegWithExif(),
+                'back' => $this->jpeg(),
+                'side' => $this->jpeg(),
+                'defect_serial' => $this->jpeg(),
+            ],
+        ], $override);
+    }
+
+    public function test_listing_requires_all_four_angles(): void
+    {
+        $seller = $this->seller();
+        $payload = $this->listingPayload();
+        unset($payload['photos']['back']);
+
+        $this->actingAs($seller)->post(route('items.store'), $payload)
+            ->assertSessionHasErrors('photos.back');
+
+        $this->assertSame(0, Item::count());
+    }
+
+    public function test_listing_requires_defects_or_no_defects_flag(): void
+    {
+        $seller = $this->seller();
+
+        $this->actingAs($seller)->post(route('items.store'), $this->listingPayload(['defects' => []]))
+            ->assertSessionHasErrors('defects');
+
+        $this->actingAs($seller)->post(route('items.store'), $this->listingPayload(['defects' => [], 'no_defects' => '1']))
+            ->assertSessionDoesntHaveErrors();
+
+        $this->assertSame(1, Item::count());
+    }
+
+    public function test_listing_stores_four_angles_strips_exif_and_redirects_to_proof_intro(): void
+    {
+        $seller = $this->seller();
+
+        $res = $this->actingAs($seller)->post(route('items.store'), $this->listingPayload());
+
+        $item = Item::firstOrFail();
+        $res->assertRedirect(route('items.proof.intro', $item));
+        $this->assertSame(Item::PROOF_UNPROVEN, $item->proof_status);
+        $this->assertSame(['front', 'back', 'side', 'defect_serial'], $item->images()->pluck('angle')->all());
+        $this->assertSame(1, $item->defects()->count());
+
+        $front = Storage::get($item->images()->where('angle', 'front')->value('path'));
+        $this->assertStringNotContainsString('Exif', $front);
+        $this->assertStringNotContainsString('GPSLatitude', $front);
+        $this->assertStringNotContainsString('SecretPhone', $front);
+    }
+
+    public function test_capture_rejects_upload_without_valid_token(): void
+    {
+        $seller = $this->seller();
+        $item = $this->itemFor($seller);
+
+        $this->actingAs($seller)->post(route('items.proof.start', $item), ['confirm' => '1']);
+
+        // ไม่มี token จริง
+        $this->actingAs($seller)->upload('not-a-real-token', 'front')->assertNotFound();
+
+        $token = $this->openCamera(route('items.proof.capture', $item));
+
+        // ไม่ได้มาจากหน้า capture ของแอป
+        $this->actingAs($seller)->upload($token, 'front', [], false)->assertForbidden();
+
+        // token ของคนอื่น
+        $this->actingAs($this->seller())->upload($token, 'front')->assertForbidden();
+
+        // มุมที่ไม่อยู่ในโจทย์
+        $this->actingAs($seller)->upload($token, 'top')->assertUnprocessable();
+
+        // ไม่ใช่ไฟล์ภาพ
+        $this->actingAs($seller)->upload($token, 'front', [
+            'photo' => \Illuminate\Http\UploadedFile::fake()->create('a.pdf', 10, 'application/pdf'),
+        ])->assertUnprocessable();
+
+        // token หมดอายุ
+        $this->travel(16)->minutes();
+        $this->actingAs($seller)->upload($token, 'front')->assertStatus(410);
+
+        $this->assertSame(0, ProofPhoto::count());
+    }
+
+    public function test_capture_from_desktop_is_forbidden(): void
+    {
+        $seller = $this->seller();
+        $item = $this->itemFor($seller);
+        $this->actingAs($seller)->post(route('items.proof.start', $item), ['confirm' => '1']);
+        $token = $this->openCamera(route('items.proof.capture', $item));
+
+        $this->actingAs($seller)
+            ->withHeaders(['User-Agent' => self::DESKTOP_UA, 'X-Capture-Client' => 'stealth-camera', 'Accept' => 'application/json'])
+            ->post('/capture/'.$token, ['photo' => $this->jpeg(), 'angle' => 'front'])
+            ->assertForbidden();
+    }
+
+    public function test_desktop_camera_route_shows_qr_and_handoff_is_single_use(): void
+    {
+        $seller = $this->seller();
+        $item = $this->itemFor($seller);
+        $this->actingAs($seller)->post(route('items.proof.start', $item), ['confirm' => '1']);
+
+        $res = $this->actingAs($seller)->desktop()->get(route('items.proof.capture', $item));
+        $res->assertOk()->assertInertia(fn (Assert $page) => $page
+            ->component('Proof/OpenOnMobile')
+            ->where('expiresInMinutes', 10)
+            ->has('qrUrl'));
+
+        $qrUrl = $res->viewData('page')['props']['qrUrl'];
+        $this->assertStringContainsString('/proof/'.$item->id.'/start?t=', $qrUrl);
+        $this->assertSame(1, HandoffToken::count());
+
+        // มือถือ (ยังไม่ล็อกอิน) สแกน QR
+        auth()->logout();
+        $path = parse_url($qrUrl, PHP_URL_PATH).'?'.parse_url($qrUrl, PHP_URL_QUERY);
+        $this->mobile()->get($path)->assertRedirect('/items/'.$item->id.'/proof/capture');
+        $this->assertAuthenticatedAs($seller);
+
+        // ใช้ซ้ำไม่ได้
+        auth()->logout();
+        $this->mobile()->get($path)->assertStatus(410);
+        $this->assertGuest();
+    }
+
+    public function test_qr_expires_after_ten_minutes(): void
+    {
+        $seller = $this->seller();
+        $item = $this->itemFor($seller);
+        $this->actingAs($seller)->post(route('items.proof.start', $item), ['confirm' => '1']);
+        $qrUrl = $this->actingAs($seller)->desktop()->get(route('items.proof.capture', $item))->viewData('page')['props']['qrUrl'];
+
+        auth()->logout();
+        $this->travel(11)->minutes();
+        $path = parse_url($qrUrl, PHP_URL_PATH).'?'.parse_url($qrUrl, PHP_URL_QUERY);
+        $this->mobile()->get($path)->assertStatus(410);
+    }
+
+    public function test_full_proof_flow_watermarks_and_admin_approves_once(): void
+    {
+        $seller = $this->seller();
+        $item = $this->itemFor($seller);
+
+        $this->actingAs($seller)->post(route('items.proof.start', $item), ['confirm' => '1'])
+            ->assertRedirect(route('items.proof.capture', $item));
+        $token = $this->openCamera(route('items.proof.capture', $item));
+        $req = ProofRequest::firstOrFail();
+
+        foreach (ProofRequest::ANGLES as $angle) {
+            $this->actingAs($seller)->upload($token, $angle)->assertCreated()
+                ->assertJsonPath('photo.code', $req->code);
+        }
+
+        // มุมซ้ำต้องตั้งใจถ่ายใหม่ (retake)
+        $this->actingAs($seller)->upload($token, 'front')->assertUnprocessable();
+        $this->actingAs($seller)->upload($token, 'front', ['retake' => '1'])->assertCreated();
+        $this->assertSame(4, $req->photos()->count());
+
+        $photo = $req->photos()->first();
+        $bytes = Storage::get($photo->path);
+        $this->assertSame($photo->sha256, hash('sha256', $bytes));
+        $this->assertSame($req->code, $photo->watermark_code);
+
+        // รูปพิสูจน์ไม่หลุดผ่าน /images สาธารณะ
+        $this->get('/images/'.$photo->path)->assertNotFound();
+        // ผู้ซื้อดูรูปพิสูจน์ไม่ได้
+        $this->actingAs(User::factory()->create())->get(route('proof-photos.show', $photo))->assertForbidden();
+        $this->actingAs($seller)->get(route('proof-photos.show', $photo))->assertOk();
+
+        $this->actingAs($seller)->post(route('items.proof.submit', $item))->assertRedirect(route('items.proof.review', $item));
+        $this->assertSame(Item::PROOF_PENDING, $item->fresh()->proof_status);
+
+        // ไม่ใช่แอดมิน → 403
+        $this->actingAs($seller)->get(route('admin.proofs.index'))->assertForbidden();
+
+        $admin = User::factory()->create();
+        $admin->forceFill(['is_admin' => true])->save();
+
+        $this->actingAs($admin)->get(route('admin.proofs.show', $req))
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('Admin/Proofs/Show')
+                ->where('sellerCode', fn ($code) => str_starts_with($code, '#S-'))
+                ->where('watermark.matched', 4));
+        $adminJson = $this->pageJson($this->actingAs($admin)->get(route('admin.proofs.show', $req)));
+        $this->assertStringNotContainsString($seller->email, $adminJson);
+        $this->assertStringNotContainsString($seller->name, $adminJson);
+
+        $this->actingAs($admin)->post(route('admin.proofs.decide', $req), ['decision' => 'approve', 'confidence' => 4])
+            ->assertRedirect(route('admin.proofs.index'));
+
+        $item->refresh();
+        $this->assertSame(Item::PROOF_PROOFED, $item->proof_status);
+        $this->assertSame(80, $item->proof_confidence);
+
+        // ตรวจครั้งเดียว: เริ่มคำขอใหม่ไม่ได้
+        $this->actingAs($seller)->post(route('items.proof.start', $item), ['confirm' => '1'])
+            ->assertRedirect(route('items.proof.intro', $item));
+        $this->assertSame(1, ProofRequest::count());
+    }
+
+    public function test_reject_requires_reason(): void
+    {
+        $seller = $this->seller();
+        $item = $this->itemFor($seller, Item::PROOF_PENDING);
+        $req = ProofRequest::create([
+            'item_id' => $item->id, 'seller_id' => $seller->id, 'code' => 'ST-AAAA-22',
+            'code_issued_at' => now(), 'code_expires_at' => now()->addMinutes(15),
+            'status' => ProofRequest::STATUS_SUBMITTED, 'submitted_at' => now(),
+        ]);
+        $admin = User::factory()->create();
+        $admin->forceFill(['is_admin' => true])->save();
+
+        $this->actingAs($admin)->post(route('admin.proofs.decide', $req), ['decision' => 'reject'])
+            ->assertSessionHasErrors('note');
+        $this->actingAs($admin)->post(route('admin.proofs.decide', $req), ['decision' => 'reject', 'note' => 'ไม่ใช่ของชิ้นเดียวกัน'])
+            ->assertSessionDoesntHaveErrors();
+
+        $this->assertSame(Item::PROOF_REJECTED, $item->fresh()->proof_status);
+    }
+
+    public function test_item_page_props_do_not_leak_seller_private_data(): void
+    {
+        $seller = $this->seller(['name' => 'สมชาย ใจดีมาก', 'email' => 'somchai.secret@example.com']);
+        $seller->profile->update(['phone' => '0812345678']);
+        $address = $this->addressFor($seller, '123/45 ถนนลับสุดยอด');
+        $item = $this->itemFor($seller, Item::PROOF_PROOFED, ['pickup_address_id' => $address->id]);
+
+        $buyer = User::factory()->create();
+
+        foreach ([$this->actingAs($buyer)->get(route('items.show', $item)), $this->get(route('sellers.show', $seller))] as $res) {
+            $res->assertOk();
+            $json = $this->pageJson($res);
+            $this->assertStringNotContainsString('somchai.secret@example.com', $json);
+            $this->assertStringNotContainsString('สมชาย ใจดีมาก', $json);
+            $this->assertStringNotContainsString('0812345678', $json);
+            $this->assertStringNotContainsString('0899999999', $json);
+            $this->assertStringNotContainsString('123/45 ถนนลับสุดยอด', $json);
+        }
+
+        $this->actingAs($buyer)->get(route('items.show', $item))
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('item.seller_name', 'ร้านลับ'.$seller->id)
+                ->where('item.location', 'เชียงใหม่')
+                ->missing('item.pickup_address')
+                ->where('item.proof.status', 'proofed'));
+    }
+
+    public function test_market_lists_proofed_items_first_by_confidence(): void
+    {
+        $seller = $this->seller();
+        $unproven = $this->itemFor($seller, Item::PROOF_UNPROVEN, ['name' => 'unproven-new']);
+        $low = $this->itemFor($seller, Item::PROOF_PROOFED, ['name' => 'proofed-60', 'proof_confidence' => 60]);
+        $suspended = $this->itemFor($seller, Item::PROOF_PROOFED, ['name' => 'suspended-100', 'proof_confidence' => 100, 'proof_suspended_at' => now()]);
+        $high = $this->itemFor($seller, Item::PROOF_PROOFED, ['name' => 'proofed-100', 'proof_confidence' => 100]);
+        $pending = $this->itemFor($seller, Item::PROOF_PENDING, ['name' => 'pending-newest']);
+
+        $res = $this->get(route('items.index'))->assertOk();
+        $names = collect($res->viewData('page')['props']['items']['data'])->pluck('name')->all();
+
+        $this->assertSame(['proofed-100', 'proofed-60'], array_slice($names, 0, 2));
+        // ที่เหลือเรียงใหม่ล่าสุด และป้ายที่ถูกพักไม่ได้สิทธิ์ขึ้นก่อน
+        $this->assertSame(['pending-newest', 'suspended-100', 'unproven-new'], array_slice($names, 2));
+
+        $res->assertInertia(fn (Assert $page) => $page
+            ->where('items.data.0.proof.status', 'proofed')
+            ->where('items.data.0.proof.confidence', 100)
+            ->where('items.data.3.proof.status', 'pending')); // ถูกพัก → แสดงเป็นรออนุมัติ
+
+        // เลือกเรียงตามราคา → ไม่บังคับให้พิสูจน์แล้วขึ้นก่อน
+        $byPrice = $this->get(route('items.index', ['sort' => 'price_asc']))->viewData('page')['props']['items']['data'];
+        $this->assertCount(5, $byPrice);
+    }
+}

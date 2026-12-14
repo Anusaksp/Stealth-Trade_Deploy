@@ -66,8 +66,9 @@ class Order extends Model
             'item_image' => $this->item_image,
             'points_used' => $this->points_used,
             'total' => $this->total,
-            'seller_name' => $this->seller?->profile?->display_name ?: $this->seller?->name,
-            'buyer_name' => $this->buyer?->profile?->display_name ?: $this->buyer?->name,
+            // ผู้ซื้อ/ผู้ขายไม่เห็นตัวตนของกันและกัน
+            'seller_name' => \App\Support\Anon::shopName($this->seller),
+            'buyer_name' => \App\Support\Anon::buyerName($this->buyer),
             'created_at' => $this->created_at?->toISOString(),
         ];
     }

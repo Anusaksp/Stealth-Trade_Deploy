@@ -4,12 +4,16 @@ FROM php:8.3-apache
 # 1. ติดตั้งส่วนเสริมที่จำเป็น และ Node.js (สำหรับ Build React)
 RUN apt-get update && apt-get install -y \
     libpq-dev \
+    libjpeg62-turbo-dev \
+    libpng-dev \
+    libwebp-dev \
     zip \
     unzip \
     curl \
     && curl -fsSL https://deb.nodesource.com/setup_20.x | bash - \
     && apt-get install -y nodejs \
-    && docker-php-ext-install pdo pdo_pgsql
+    && docker-php-ext-configure gd --with-jpeg --with-webp \
+    && docker-php-ext-install pdo pdo_pgsql gd
 
 # ตั้งค่า PHP upload limits (รองรับรูปสินค้าขนาดใหญ่ขึ้น)
 RUN echo "upload_max_filesize=20M" > /usr/local/etc/php/conf.d/uploads.ini \

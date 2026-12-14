@@ -4,9 +4,17 @@ namespace App\Http\Controllers;
 
 use App\Http\Requests\StoreItemRequest;
 use App\Http\Requests\UpdateItemRequest;
+use App\Models\Challenge;
 use App\Models\Item;
 use App\Models\ItemType;
 use App\Models\Order;
+use App\Models\ProofRequest;
+use App\Services\ChallengeService;
+use App\Services\ImageProcessor;
+use App\Support\Anon;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
@@ -51,7 +59,8 @@ class ItemController extends Controller
         } elseif ($sort === 'price_desc') {
             $query->orderBy('price', 'desc');
         } else {
-            $query->latest();
+            // แนะนำ: พิสูจน์แล้วขึ้นก่อน (ความมั่นใจมาก → น้อย) แล้วค่อยใหม่ล่าสุด
+            $query->orderByProofConfidence()->latest()->orderByDesc('id');
         }
 
         $items = $query
@@ -81,34 +90,67 @@ class ItemController extends Controller
         ]);
     }
 
-    public function store(StoreItemRequest $request): RedirectResponse
+    public function store(StoreItemRequest $request, ImageProcessor $images): RedirectResponse
     {
-        $item = Item::create([
-            'user_id' => $request->user()->id,
-            'item_type_id' => $request->item_type_id,
-            'pickup_address_id' => $request->pickup_address_id,
-            'name' => $request->name,
-            'price' => $request->price,
-            'description' => $request->description,
-            'status' => Item::STATUS_AVAILABLE,
-        ]);
+        $noDefects = $request->boolean('no_defects');
 
-        foreach ($request->file('images', []) as $i => $file) {
-            $item->images()->create([
-                'path' => $file->store('items'),
-                'sort_order' => $i,
-            ]);
+        // re-encode ก่อนเปิด transaction — ถ้ารูปเสีย ไม่ต้องสร้างสินค้าครึ่ง ๆ กลาง ๆ
+        $encoded = [];
+        foreach (Item::PHOTO_ANGLES as $angle) {
+            $encoded[$angle] = $this->sanitizeOrFail($images, $request->file("photos.$angle"), "photos.$angle");
         }
 
-        return redirect()->route('items.show', $item)->with('success', 'ลงขายสินค้าสำเร็จแล้ว');
+        $item = DB::transaction(function () use ($request, $noDefects, $encoded) {
+            $item = Item::create([
+                'user_id' => $request->user()->id,
+                'item_type_id' => $request->item_type_id,
+                'pickup_address_id' => $request->pickup_address_id,
+                'name' => $request->name,
+                'price' => $request->price,
+                'description' => $request->description,
+                'status' => Item::STATUS_AVAILABLE,
+                'proof_status' => Item::PROOF_UNPROVEN,
+                'no_defects' => $noDefects,
+            ]);
+
+            if (! $noDefects) {
+                foreach ($request->input('defects', []) as $d) {
+                    $item->defects()->create([
+                        'description' => $d['description'],
+                        'position' => $d['position'] ?? null,
+                    ]);
+                }
+            }
+
+            foreach (Item::PHOTO_ANGLES as $i => $angle) {
+                $path = 'items/'.Str::random(40).'.jpg';
+                Storage::put($path, $encoded[$angle]);
+                $item->images()->create(['path' => $path, 'angle' => $angle, 'sort_order' => $i]);
+            }
+
+            return $item;
+        });
+
+        return redirect()->route('items.proof.intro', $item)->with('listed', $item->name);
     }
 
-    public function show(Item $item): Response
+    private function sanitizeOrFail(ImageProcessor $images, ?UploadedFile $file, string $field): string
     {
-        $item->load(['images', 'itemType', 'user.profile', 'pickupAddress']);
+        try {
+            return $images->sanitize($file);
+        } catch (\Throwable) {
+            throw \Illuminate\Validation\ValidationException::withMessages([$field => 'อ่านไฟล์รูปนี้ไม่ได้ ลองเลือกรูปอื่น']);
+        }
+    }
+
+    public function show(Item $item, ChallengeService $challenges): Response
+    {
+        $item->load(['images', 'itemType', 'user.profile', 'pickupAddress', 'defects']);
+        $viewer = auth()->user();
+        $isOwner = $viewer && $viewer->id === $item->user_id;
 
         $related = Item::query()
-            ->with(['images', 'itemType'])
+            ->with(['images', 'itemType', 'user.profile', 'pickupAddress'])
             ->where('user_id', $item->user_id)
             ->where('id', '!=', $item->id)
             ->where('status', Item::STATUS_AVAILABLE)
@@ -117,10 +159,34 @@ class ItemController extends Controller
             ->get()
             ->map(fn (Item $i) => $this->serialize($i));
 
+        // ชาเลนจ์ของ "ผู้ชมคนนี้" เท่านั้น — ห้ามส่งผลชาเลนจ์ของคนอื่น
+        $mine = null;
+        if ($viewer && ! $isOwner) {
+            $mine = Challenge::where('item_id', $item->id)
+                ->where('buyer_id', $viewer->id)
+                ->where(fn ($q) => $q->where('status', Challenge::STATUS_PENDING)
+                    ->orWhere('result_visible_until', '>', now()))
+                ->latest('id')
+                ->first();
+        }
+
+        $reason = $isOwner ? null : $challenges->ineligibleReason($item, $viewer);
+
         return Inertia::render('Items/Show', [
-            'item' => $this->serialize($item, true),
-            'canManage' => auth()->check() && auth()->id() === $item->user_id,
+            'item' => $this->serialize($item, true, $isOwner),
+            'canManage' => $isOwner,
             'related' => $related,
+            'challenge' => [
+                'can_challenge' => ! $isOwner && $reason === null,
+                'reason' => $reason,
+                'logged_in' => (bool) $viewer,
+                'remaining_today' => $viewer && ! $isOwner ? $challenges->remainingToday($item, $viewer) : 0,
+                'mine' => $mine ? [
+                    'id' => $mine->id,
+                    'status' => $mine->status,
+                ] : null,
+                'response_hours' => Challenge::RESPONSE_HOURS,
+            ],
         ]);
     }
 
@@ -131,13 +197,13 @@ class ItemController extends Controller
         $item->load(['images']);
 
         return Inertia::render('Items/Edit', [
-            'item' => $this->serialize($item, true),
+            'item' => $this->serialize($item, true, true),
             'itemTypes' => ItemType::orderBy('name')->get(),
             'addresses' => auth()->user()->addresses()->latest()->get(),
         ]);
     }
 
-    public function update(UpdateItemRequest $request, Item $item): RedirectResponse
+    public function update(UpdateItemRequest $request, Item $item, ImageProcessor $images): RedirectResponse
     {
         abort_unless($item->user_id === auth()->id(), 403);
 
@@ -149,15 +215,23 @@ class ItemController extends Controller
             'description' => $request->description,
         ]);
 
-        // ถ้ามีรูปใหม่ให้แทนที่รูปเดิมทั้งหมด
+        // ถ้ามีรูปใหม่ให้แทนที่รูปเดิมทั้งหมด (re-encode ลบ EXIF/GPS)
+        // TODO: หน้าแก้ไขยังเป็นรูปแบบเดิม (ไม่แยก 4 มุม) — ควรย้ายไปใช้ช่อง 4 มุมเหมือนหน้าลงขาย
         if ($request->hasFile('images')) {
+            $encoded = [];
+            foreach ($request->file('images') as $i => $file) {
+                $encoded[$i] = $this->sanitizeOrFail($images, $file, "images.$i");
+            }
             foreach ($item->images as $img) {
                 Storage::delete($img->path);
                 $img->delete();
             }
-            foreach ($request->file('images') as $i => $file) {
+            foreach ($encoded as $i => $bytes) {
+                $path = 'items/'.Str::random(40).'.jpg';
+                Storage::put($path, $bytes);
                 $item->images()->create([
-                    'path' => $file->store('items'),
+                    'path' => $path,
+                    'angle' => Item::PHOTO_ANGLES[$i] ?? null,
                     'sort_order' => $i,
                 ]);
             }
@@ -190,33 +264,78 @@ class ItemController extends Controller
 
     public function myItems(): Response
     {
-        $base = Item::where('user_id', auth()->id());
+        $user = auth()->user();
+        $base = Item::where('user_id', $user->id);
 
         $items = (clone $base)
             ->with(['images', 'itemType', 'user.profile', 'pickupAddress'])
             ->latest()
             ->paginate(12)
-            ->through(fn (Item $item) => $this->serialize($item));
+            ->through(fn (Item $item) => $this->serialize($item, false, true));
 
-        $sellingOrders = Order::where('seller_id', auth()->id())
+        $sellingOrders = Order::where('seller_id', $user->id)
             ->with(['buyer.profile', 'item'])
             ->latest()
             ->get()
             ->map(fn (Order $o) => $o->serialize());
 
+        // ชาเลนจ์ที่ต้องตอบ — ผู้ซื้อเป็น "ผู้ซื้อนิรนาม" ไม่ส่ง buyer_id
+        $pendingChallenges = Challenge::with('item')
+            ->where('seller_id', $user->id)
+            ->where('status', Challenge::STATUS_PENDING)
+            ->where('expires_at', '>', now())
+            ->orderBy('expires_at')
+            ->get()
+            ->map(fn (Challenge $c) => [
+                'id' => $c->id,
+                'label' => $c->label(),
+                'item_name' => $c->item?->name,
+                'expires_at' => $c->expires_at->toISOString(),
+            ]);
+
+        $unprovenStatuses = Item::PROOF_STARTABLE;
+
         return Inertia::render('Account/Items', [
             'items' => $items,
             'myItemCount' => (clone $base)->count(),
             'sellingOrders' => $sellingOrders,
+            'pendingChallenges' => $pendingChallenges,
+            'adminQueueCount' => $user->isAdmin()
+                ? ProofRequest::where('status', ProofRequest::STATUS_SUBMITTED)->count()
+                : null,
+            'unprovenCount' => (clone $base)
+                ->where('status', Item::STATUS_AVAILABLE)
+                ->whereIn('proof_status', $unprovenStatuses)
+                ->count(),
             'counts' => [
                 'all' => (clone $base)->count(),
                 'available' => (clone $base)->where('status', Item::STATUS_AVAILABLE)->count(),
                 'sold' => (clone $base)->where('status', Item::STATUS_SOLD)->count(),
+                'unproven' => (clone $base)->whereIn('proof_status', $unprovenStatuses)->count(),
+                'pending' => (clone $base)->where('proof_status', Item::PROOF_PENDING)->count(),
+                'proofed' => (clone $base)->where('proof_status', Item::PROOF_PROOFED)->count(),
             ],
         ]);
     }
 
-    private function serialize(Item $item, bool $full = false): array
+    /** สถานะพิสูจน์ที่ "ผู้ซื้อ" เห็น: unproven | pending | proofed */
+    public static function publicProofStatus(Item $item): string
+    {
+        if ($item->hasActiveProof()) {
+            return 'proofed';
+        }
+        if ($item->proof_status === Item::PROOF_PENDING || $item->proof_suspended_at !== null) {
+            return 'pending';
+        }
+
+        return 'unproven';
+    }
+
+    /**
+     * whitelist เท่านั้น — ผู้ซื้อห้ามเห็นชื่อจริง อีเมล เบอร์ ที่อยู่ของผู้ขาย
+     * $owner = true เฉพาะเจ้าของสินค้า (เห็นที่อยู่จุดส่งของตัวเอง + สถานะพิสูจน์ภายใน)
+     */
+    private function serialize(Item $item, bool $full = false, bool $owner = false): array
     {
         $data = [
             'id' => $item->id,
@@ -224,31 +343,46 @@ class ItemController extends Controller
             'price' => $item->price,
             'status' => $item->status,
             'seller_id' => $item->user_id,
+            'seller_name' => Anon::shopName($item->user),
             'created_at' => $item->created_at?->toISOString(),
             'item_type' => $item->itemType?->name,
-            'location' => $item->pickupAddress
-                ? trim(implode(' ', array_filter([$item->pickupAddress->province, $item->pickupAddress->postal_code])))
-                : null,
+            // ระดับจังหวัดเท่านั้น
+            'location' => $item->pickupAddress?->province,
             'images' => $item->images->map(fn ($img) => [
                 'id' => $img->id,
                 'path' => $img->path,
+                'angle' => $img->angle,
             ])->values(),
+            'proof' => [
+                'status' => self::publicProofStatus($item),
+                'confidence' => $item->hasActiveProof() ? $item->proof_confidence : 0,
+                'proofed_at' => $item->hasActiveProof() ? $item->proofed_at?->toISOString() : null,
+            ],
         ];
+
+        if ($owner) {
+            $data['proof']['internal_status'] = $item->proof_status;
+            $data['proof']['can_start'] = $item->canStartProof();
+        }
 
         if ($full) {
             $data['description'] = $item->description;
             $data['item_type_id'] = $item->item_type_id;
-            $data['pickup_address_id'] = $item->pickup_address_id;
-            $data['seller_name'] = $item->user?->profile?->display_name ?: $item->user?->name;
-            $data['pickup_address'] = $item->pickupAddress ? [
-                'id' => $item->pickupAddress->id,
-                'label' => $item->pickupAddress->label,
-                'address_line' => $item->pickupAddress->address_line,
-                'province' => $item->pickupAddress->province,
-                'postal_code' => $item->pickupAddress->postal_code,
-            ] : null;
-        } else {
-            $data['seller_name'] = $item->user?->profile?->display_name ?: $item->user?->name;
+            $data['no_defects'] = $item->no_defects;
+            $data['defects'] = $item->relationLoaded('defects')
+                ? $item->defects->map(fn ($d) => ['description' => $d->description, 'position' => $d->position])->values()
+                : [];
+
+            if ($owner) {
+                $data['pickup_address_id'] = $item->pickup_address_id;
+                $data['pickup_address'] = $item->pickupAddress ? [
+                    'id' => $item->pickupAddress->id,
+                    'label' => $item->pickupAddress->label,
+                    'address_line' => $item->pickupAddress->address_line,
+                    'province' => $item->pickupAddress->province,
+                    'postal_code' => $item->pickupAddress->postal_code,
+                ] : null;
+            }
         }
 
         return $data;

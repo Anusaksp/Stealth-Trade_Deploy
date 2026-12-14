@@ -1,6 +1,7 @@
-import { Head, Link, useForm } from '@inertiajs/react';
+import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
 import { useState } from 'react';
 import StealthTradeLayout from '@/Layouts/StealthTradeLayout';
+import { ConfidenceBar, Icon, Mono, PrimaryButton, ProofPill, SecondaryButton, thaiDate } from '@/Components/Proof/ui';
 
 function formatPrice(price) {
     return Number(price).toLocaleString('th-TH', { maximumFractionDigits: 2 });
@@ -28,25 +29,177 @@ function ItemCard({ item }) {
     );
 }
 
-export default function Show({ item, canManage, related }) {
+function ProofCard({ proof }) {
+    if (proof.status === 'proofed') {
+        return (
+            <div className="bg-[#0a0a0a] text-white rounded-3xl p-5">
+                <div className="flex items-center justify-between gap-3">
+                    <Mono className="text-white/60">PROOF OF STOCK · {thaiDate(proof.proofed_at)}</Mono>
+                    <Icon name="verified_user" size={22} fill />
+                </div>
+                <div className="text-lg font-bold mt-2">แอดมินรับรองว่ามีของจริง</div>
+                <div className="flex items-center gap-3 mt-3">
+                    <ConfidenceBar value={proof.confidence} dark className="flex-1" />
+                    <span className="font-mono text-sm font-bold">{proof.confidence}%</span>
+                </div>
+                <div className="text-xs text-white/60 mt-2">ตรวจจากรูปถ่ายสดในแอป มีลายน้ำรหัสทุกรูป</div>
+            </div>
+        );
+    }
+    if (proof.status === 'pending') {
+        return (
+            <div className="bg-[#efefef] rounded-3xl p-5">
+                <div className="flex items-center gap-2 text-neutral-900">
+                    <Icon name="schedule" size={20} />
+                    <span className="font-semibold">อยู่ระหว่างแอดมินตรวจ</span>
+                </div>
+                <div className="text-xs text-neutral-500 mt-1">ความมั่นใจจะแสดงหลังแอดมินตรวจเสร็จ</div>
+            </div>
+        );
+    }
+    return (
+        <div className="rounded-3xl p-5 border-2 border-dashed border-[#d0d0d0] bg-white">
+            <div className="font-semibold text-neutral-900">สินค้านี้ยังไม่ได้พิสูจน์</div>
+            <div className="flex items-center gap-3 mt-3">
+                <ConfidenceBar value={0} className="flex-1" />
+                <span className="font-mono text-sm font-bold text-neutral-400">0%</span>
+            </div>
+            <div className="text-xs text-neutral-500 mt-2">ผู้ขายยังไม่ได้ถ่ายสดยืนยันว่ามีของอยู่จริง</div>
+        </div>
+    );
+}
+
+function ChallengeCard({ challenge, onOpen }) {
+    const mine = challenge.mine;
+    let action;
+    if (mine) {
+        action = (
+            <PrimaryButton href={route('challenges.show', mine.id)} className="w-full">
+                <Icon name={mine.status === 'pending' ? 'hourglass_top' : 'task_alt'} size={20} />
+                {mine.status === 'pending' ? 'ดูสถานะชาเลนจ์' : 'ดูผลชาเลนจ์'}
+            </PrimaryButton>
+        );
+    } else if (challenge.can_challenge) {
+        action = (
+            <PrimaryButton onClick={onOpen} className="w-full">
+                <Icon name="casino" size={20} /> ชาเลนจ์ผู้ขาย
+            </PrimaryButton>
+        );
+    } else if (!challenge.logged_in) {
+        action = (
+            <SecondaryButton href={route('login')} className="w-full">เข้าสู่ระบบเพื่อชาเลนจ์</SecondaryButton>
+        );
+    } else {
+        action = (
+            <>
+                <PrimaryButton disabled className="w-full">
+                    <Icon name="casino" size={20} /> ชาเลนจ์ผู้ขาย
+                </PrimaryButton>
+                {challenge.reason && <div className="text-xs text-neutral-500 mt-2 text-center">{challenge.reason}</div>}
+            </>
+        );
+    }
+
+    return (
+        <div className="bg-white border-[3px] border-[#0a0a0a] rounded-3xl p-5">
+            <div className="text-lg font-bold text-neutral-900">ยังมีของอยู่ "ตอนนี้" ไหม?</div>
+            <p className="text-sm text-neutral-600 mt-1 leading-relaxed">
+                กดชาเลนจ์ ระบบจะสุ่มโจทย์ใหม่ให้ผู้ขายถ่ายรูปสดภายใน {challenge.response_hours} ชั่วโมง ผู้ขายไม่รู้ว่าใครเป็นคนกด
+            </p>
+            <div className="mt-4">{action}</div>
+            <div className="text-xs text-neutral-500 mt-3 flex items-center justify-center gap-1">
+                <Icon name="lock" size={14} /> ผลเห็นเฉพาะคุณ · ลบอัตโนมัติหลัง 24 ชม.
+            </div>
+        </div>
+    );
+}
+
+/** B2 — bottom sheet ยืนยันชาเลนจ์ */
+function ChallengeSheet({ item, challenge, onClose }) {
+    const { errors } = usePage().props;
+    const [sending, setSending] = useState(false);
+
+    const send = () => {
+        setSending(true);
+        router.post(route('challenges.store', item.id), {}, { preserveScroll: true, onFinish: () => setSending(false) });
+    };
+
+    const points = [
+        { icon: 'casino', title: 'ระบบสุ่มโจทย์ใหม่', desc: 'รหัสลายน้ำ + มุมที่ต้องถ่าย ไม่ซ้ำครั้งก่อน' },
+        { icon: 'timer', title: `ผู้ขายมีเวลา ${challenge.response_hours} ชั่วโมง`, desc: 'ถ่ายสดในแอปบนมือถือเท่านั้น' },
+        { icon: 'lock', title: 'ผลแจ้งเฉพาะคุณคนเดียว', desc: 'คนอื่นไม่เห็น · ลบหลัง 24 ชม.' },
+    ];
+
+    return (
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center">
+            <div className="absolute inset-0 bg-black/50" onClick={onClose} />
+            <div className="relative w-full sm:max-w-[480px] bg-white rounded-t-3xl sm:rounded-3xl p-6 pb-[max(env(safe-area-inset-bottom),24px)] max-h-[92dvh] overflow-y-auto">
+                <div className="w-10 h-1 rounded-full bg-[#e2e2e2] mx-auto mb-5 sm:hidden" />
+                <div className="w-14 h-14 rounded-full bg-[#0a0a0a] text-white flex items-center justify-center">
+                    <Icon name="casino" size={28} />
+                </div>
+                <Mono className="text-neutral-500 mt-4">CHALLENGE</Mono>
+                <div className="text-[22px] font-bold text-neutral-900 leading-tight mt-1">ส่งชาเลนจ์ให้ผู้ขาย</div>
+
+                <div className="mt-5 space-y-4">
+                    {points.map((p) => (
+                        <div key={p.title} className="flex gap-3">
+                            <span className="w-9 h-9 rounded-full bg-[#f2f2f2] flex items-center justify-center shrink-0">
+                                <Icon name={p.icon} size={18} />
+                            </span>
+                            <div>
+                                <div className="text-sm font-semibold text-neutral-900">{p.title}</div>
+                                <div className="text-xs text-neutral-500 mt-0.5">{p.desc}</div>
+                            </div>
+                        </div>
+                    ))}
+                </div>
+
+                <div className="bg-[#efefef] rounded-2xl px-4 py-3.5 text-sm text-neutral-600 mt-5 flex gap-3">
+                    <Icon name="visibility_off" size={20} className="text-neutral-900 shrink-0" />
+                    <span>ผู้ขายเห็นคุณเป็น "ผู้ซื้อนิรนาม" · คุณจะได้ดูรูปที่ผู้ขายถ่ายตอบ (ลบ GPS แล้ว) แต่ไม่เห็นข้อมูลส่วนตัวของผู้ขาย</span>
+                </div>
+
+                <div className="flex items-center justify-between text-sm mt-4">
+                    <span className="text-neutral-600">สิทธิ์ชาเลนจ์สินค้านี้วันนี้</span>
+                    <span className="font-semibold text-neutral-900">เหลือ {challenge.remaining_today} ครั้ง</span>
+                </div>
+
+                {errors?.challenge && <div className="text-sm text-neutral-900 mt-3 flex gap-1.5"><Icon name="error" size={18} />{errors.challenge}</div>}
+
+                <div className="grid grid-cols-[1fr_2fr] gap-3 mt-5">
+                    <SecondaryButton onClick={onClose}>ยกเลิก</SecondaryButton>
+                    <PrimaryButton onClick={send} disabled={sending || challenge.remaining_today < 1}>
+                        {sending ? 'กำลังส่ง...' : 'ส่งชาเลนจ์'}
+                    </PrimaryButton>
+                </div>
+            </div>
+        </div>
+    );
+}
+
+export default function Show({ item, canManage, related, challenge }) {
     const [idx, setIdx] = useState(0);
+    const [sheet, setSheet] = useState(false);
     const images = item.images ?? [];
     const active = images[idx] ?? images[0];
+    const proof = item.proof ?? { status: 'unproven', confidence: 0 };
 
     return (
         <StealthTradeLayout>
             <Head title={item.name} />
 
-            <div className="mx-auto w-full max-w-4xl px-4 py-6">
-                <div className="grid md:grid-cols-2 gap-6">
+            <div className="mx-auto w-full max-w-5xl px-4 py-6">
+                <div className="grid md:grid-cols-2 gap-6 md:gap-8">
                     {/* Gallery */}
-                    <div>
-                        <div className="aspect-square bg-neutral-100 rounded-2xl overflow-hidden border border-neutral-200">
+                    <div className="md:sticky md:top-24 md:self-start">
+                        <div className="relative aspect-square bg-[#efefef] rounded-3xl overflow-hidden border border-[#e2e2e2]">
                             {active ? (
                                 <img src={`/images/${active.path}`} alt={item.name} className="w-full h-full object-cover" />
                             ) : (
                                 <div className="w-full h-full flex items-center justify-center text-neutral-300">ไม่มีรูป</div>
                             )}
+                            <ProofPill status={proof.status} confidence={proof.confidence} className="absolute left-3 top-3 shadow-sm" />
                         </div>
                         {images.length > 1 && (
                             <div className="mt-3 flex gap-2 overflow-x-auto">
@@ -55,7 +208,7 @@ export default function Show({ item, canManage, related }) {
                                         key={img.id ?? i}
                                         type="button"
                                         onClick={() => setIdx(i)}
-                                        className={`w-16 h-16 shrink-0 rounded-lg overflow-hidden border-2 ${i === idx ? 'border-neutral-500' : 'border-transparent'}`}
+                                        className={`w-16 h-16 shrink-0 rounded-xl overflow-hidden border-2 ${i === idx ? 'border-[#0a0a0a]' : 'border-transparent'}`}
                                     >
                                         <img src={`/images/${img.path}`} alt="" className="w-full h-full object-cover" />
                                     </button>
@@ -67,76 +220,92 @@ export default function Show({ item, canManage, related }) {
                     {/* Info */}
                     <div className="space-y-4">
                         <div>
-                            <div className="text-xs text-neutral-400 font-semibold uppercase tracking-wide">{item.item_type}</div>
+                            <div className="text-xs text-neutral-500 font-semibold uppercase tracking-wide">{item.item_type}</div>
                             <h1 className="text-2xl font-bold text-neutral-900 mt-1">{item.name}</h1>
+                            <div className="text-3xl font-bold text-neutral-900 mt-2">฿{formatPrice(item.price)}</div>
                         </div>
 
-                        <div className="text-3xl font-bold text-neutral-900">฿{formatPrice(item.price)}</div>
-
-                        <div className="flex items-center flex-wrap gap-x-2 gap-y-1 text-sm text-neutral-500">
-                            <span className="material-symbols-outlined text-[16px] text-emerald-600">verified</span>
+                        <div className="flex items-center flex-wrap gap-2 text-sm text-neutral-500">
                             <span>ขายโดย</span>
-                            <Link href={route('sellers.show', item.seller_id)} className="font-medium text-neutral-900 underline hover:opacity-80">
+                            <Link href={route('sellers.show', item.seller_id)} className="font-semibold text-neutral-900 underline underline-offset-2 hover:opacity-80">
                                 {item.seller_name}
                             </Link>
-                            <span>·</span>
-                            <span>{new Date(item.created_at).toLocaleDateString('th-TH')}</span>
+                            <span className="inline-flex items-center gap-1 rounded-full border border-[#e2e2e2] bg-white px-2 py-0.5 text-[11px] font-medium text-neutral-600">
+                                <Icon name="visibility_off" size={13} /> นามแฝง · ไม่เปิดเผยตัวตน
+                            </span>
+                        </div>
+
+                        <ProofCard proof={proof} />
+
+                        {!canManage && <ChallengeCard challenge={challenge} onOpen={() => setSheet(true)} />}
+
+                        {/* ตำหนิ */}
+                        <div className="bg-white border border-[#e2e2e2] rounded-3xl p-5">
+                            <div className="text-sm font-bold text-neutral-900">ตำหนิที่ผู้ขายแจ้ง</div>
+                            {item.no_defects ? (
+                                <div className="text-sm text-neutral-600 mt-2 flex items-center gap-1.5">
+                                    <Icon name="check" size={16} /> ผู้ขายแจ้งว่าไม่มีตำหนิ
+                                </div>
+                            ) : item.defects?.length ? (
+                                <ul className="mt-2 space-y-2">
+                                    {item.defects.map((d, i) => (
+                                        <li key={i} className="flex gap-2 text-sm">
+                                            <span className="w-1.5 h-1.5 rounded-full bg-[#0a0a0a] mt-2 shrink-0" />
+                                            <span className="text-neutral-800">
+                                                {d.description}
+                                                {d.position && <span className="text-neutral-500"> · {d.position}</span>}
+                                            </span>
+                                        </li>
+                                    ))}
+                                </ul>
+                            ) : (
+                                <div className="text-sm text-neutral-500 mt-2">ไม่มีข้อมูล</div>
+                            )}
                         </div>
 
                         {item.description && (
-                            <div className="pt-1">
-                                <h2 className="text-sm font-semibold text-neutral-700 mb-1">รายละเอียด</h2>
+                            <div>
+                                <h2 className="text-sm font-bold text-neutral-900 mb-1">รายละเอียด</h2>
                                 <p className="text-sm text-neutral-600 whitespace-pre-line">{item.description}</p>
                             </div>
                         )}
 
-                        {item.pickup_address && (
-                            <div className="pt-1">
-                                <h2 className="text-sm font-semibold text-neutral-700 mb-1">จุดนัดรับ/จัดส่ง</h2>
-                                <p className="text-sm text-neutral-600">
-                                    {item.pickup_address.label} · {item.pickup_address.address_line}
-                                    {item.pickup_address.province ? `, ${item.pickup_address.province}` : ''}
-                                    {item.pickup_address.postal_code ? ` ${item.pickup_address.postal_code}` : ''}
-                                </p>
-                            </div>
-                        )}
-
                         {canManage ? (
-                            <div className="flex gap-2 pt-2">
+                            <div className="flex flex-wrap gap-2 pt-1">
+                                {item.proof?.can_start && (
+                                    <PrimaryButton href={route('items.proof.intro', item.id)}>
+                                        <Icon name="verified_user" size={18} /> พิสูจน์สินค้า
+                                    </PrimaryButton>
+                                )}
                                 <Link
                                     href={route('items.edit', item.id)}
-                                    className="px-4 py-2.5 bg-white border border-neutral-300 hover:border-neutral-500 text-sm font-medium rounded-xl transition-colors text-neutral-700"
+                                    className="h-[52px] px-5 inline-flex items-center bg-white border border-[#d6d6d6] hover:border-neutral-500 text-sm font-semibold rounded-full transition-colors text-neutral-800"
                                 >
                                     แก้ไข
                                 </Link>
                                 <DeleteButton itemId={item.id} />
                             </div>
                         ) : (
-                            <div className="flex gap-2 pt-2">
-                                <Link
-                                    href={route('orders.checkout', item.id)}
-                                    className="flex-1 px-4 py-3 bg-neutral-900 hover:bg-black text-white text-sm font-semibold rounded-xl transition-colors text-center"
-                                >
+                            item.status === 'available' && (
+                                <PrimaryButton href={route('orders.checkout', item.id)} className="w-full">
                                     ซื้อเลย
-                                </Link>
-                                
-                            </div>
+                                </PrimaryButton>
+                            )
                         )}
 
-                        {/* Trust / delivery info box */}
-                        <div className="bg-neutral-100 rounded-lg p-4 space-y-3">
+                        <div className="bg-[#efefef] rounded-2xl p-4 space-y-3">
                             <div className="flex items-start gap-3">
-                                <span className="material-symbols-outlined text-[20px] text-neutral-500 shrink-0">local_shipping</span>
+                                <Icon name="account_balance_wallet" size={20} className="text-neutral-900 shrink-0" />
                                 <div>
-                                    <div className="text-sm font-medium text-neutral-900">จัดส่งฟรี</div>
-                                    <div className="text-xs text-neutral-500 mt-0.5">ไม่มีค่าจัดส่งสำหรับสินค้าทุกรายการ</div>
+                                    <div className="text-sm font-semibold text-neutral-900">เงินพักไว้ในระบบ</div>
+                                    <div className="text-xs text-neutral-500 mt-0.5">ชำระด้วย Point ในแพลตฟอร์ม</div>
                                 </div>
                             </div>
                             <div className="flex items-start gap-3">
-                                <span className="material-symbols-outlined text-[20px] text-neutral-500 shrink-0">verified_user</span>
+                                <Icon name="local_shipping" size={20} className="text-neutral-900 shrink-0" />
                                 <div>
-                                    <div className="text-sm font-medium text-neutral-900">ร้านค้าที่ตรวจสอบแล้ว</div>
-                                    <div className="text-xs text-neutral-500 mt-0.5">ร้านค้าผ่านการยืนยันตัวตนจากแพลตฟอร์ม</div>
+                                    <div className="text-sm font-semibold text-neutral-900">ส่งผ่านคนกลาง</div>
+                                    <div className="text-xs text-neutral-500 mt-0.5">ผู้ขายไม่เห็นชื่อและที่อยู่ของคุณ</div>
                                 </div>
                             </div>
                         </div>
@@ -155,6 +324,8 @@ export default function Show({ item, canManage, related }) {
                     </div>
                 )}
             </div>
+
+            {sheet && <ChallengeSheet item={item} challenge={challenge} onClose={() => setSheet(false)} />}
         </StealthTradeLayout>
     );
 }
@@ -173,7 +344,7 @@ function DeleteButton({ itemId }) {
             type="button"
             onClick={onDelete}
             disabled={processing}
-            className="px-4 py-2.5 bg-red-50 hover:bg-red-100 text-red-600 text-sm font-medium rounded-xl transition-colors"
+            className="h-[52px] px-5 bg-white border border-[#d6d6d6] hover:border-neutral-900 text-neutral-800 text-sm font-semibold rounded-full transition-colors"
         >
             ลบสินค้า
         </button>

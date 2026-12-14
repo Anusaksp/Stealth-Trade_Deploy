@@ -1,6 +1,7 @@
 import '../css/app.css';
 import '../css/stealth-trade.css';
 import '../css/marketplace.css';
+import '../css/system-inbox.css';
 import './bootstrap';
 
 import { createInertiaApp } from '@inertiajs/react';

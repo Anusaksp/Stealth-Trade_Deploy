@@ -35,6 +35,18 @@ class HandleInertiaRequests extends Middleware
                 'user' => $request->user(),
                 'profile' => $request->user()?->profile,
             ],
+            // กล่องข้อความของระบบใน header (lazy — คำนวณเฉพาะตอน render)
+            'systemInbox' => fn () => $request->user()
+                ? \App\Http\Controllers\NotificationController::summary($request->user())
+                : null,
+            // เมนูแอดมินใน header — null สำหรับผู้ใช้ทั่วไป (ไม่บอกว่ามีระบบแอดมิน)
+            'admin' => fn () => $request->user()?->isAdmin()
+                ? [
+                    'queue' => \App\Models\ProofRequest::where('status', \App\Models\ProofRequest::STATUS_SUBMITTED)->count()
+                        + \App\Models\Challenge::where('status', \App\Models\Challenge::STATUS_FAILED)
+                            ->whereHas('item', fn ($q) => $q->whereNotNull('proof_suspended_at'))->count(),
+                ]
+                : null,
             'flash' => [
                 'success' => $request->session()->get('success'),
                 'error' => $request->session()->get('error'),
