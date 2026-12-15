@@ -13,22 +13,6 @@ const STATUS_LABEL = {
     sold: { text: 'ขายแล้ว', cls: 'bg-neutral-900 text-white' },
 };
 
-function verificationBadge(v) {
-    if (!v || v.status === 'draft') return { text: 'ยังไม่ยืนยัน', cls: 'bg-neutral-100 text-neutral-500' };
-    switch (v.status) {
-        case 'pending':
-            return { text: 'รอดำเนินการ', cls: 'bg-amber-50 text-amber-700' };
-        case 'verified':
-            return { text: `ยืนยันแล้ว ${v.confidence}%`, cls: 'bg-emerald-50 text-emerald-700' };
-        case 'rejected':
-            return { text: 'ถูกปฏิเสธ', cls: 'bg-red-50 text-red-600' };
-        case 'need_more_info':
-            return { text: 'ขอข้อมูลเพิ่ม', cls: 'bg-amber-50 text-amber-700' };
-        default:
-            return { text: 'ยังไม่ยืนยัน', cls: 'bg-neutral-100 text-neutral-500' };
-    }
-}
-
 const ORDER_STATUS = {
     pending_shipment: { label: 'ที่ต้องจัดส่ง', detail: 'รอร้านค้าจัดเตรียมสินค้า', cls: 'bg-amber-50 text-amber-700', next: 'ยืนยันจัดส่งแล้ว' },
     shipping: { label: 'ต้องได้รับ', detail: 'บริษัทขนส่งเข้ารับพัสดุเรียบร้อยแล้ว', cls: 'bg-blue-50 text-blue-700', next: 'ยืนยันส่งสำเร็จ' },
@@ -40,14 +24,6 @@ function Row({ item }) {
     const { setData, patch, processing: statusing } = useForm({ status: item.status });
     const cover = item.images?.[0]?.path;
     const status = STATUS_LABEL[item.status] ?? STATUS_LABEL.available;
-    const v = verificationBadge(item.verification);
-    const needsProof = !item.verification || ['draft', 'rejected', 'need_more_info'].includes(item.verification.status);
-    const proofLabel =
-        item.verification?.status === 'draft'
-            ? 'ทำต่อ'
-            : item.verification && ['rejected', 'need_more_info'].includes(item.verification.status)
-              ? 'แก้ไขและส่งใหม่'
-              : 'พิสูจน์สินค้า';
 
     const setStatus = (s) => {
         setData('status', s);
@@ -86,7 +62,6 @@ function Row({ item }) {
                 <div className="flex items-center gap-2 flex-wrap">
                     <span className="font-semibold text-neutral-900">{item.name}</span>
                     <span className={`text-xs px-2 py-0.5 rounded-full ${status.cls}`}>{status.text}</span>
-                    <span className={`text-xs px-2 py-0.5 rounded-full ${v.cls}`}>{v.text}</span>
                 </div>
                 <div className="text-neutral-900 font-bold mt-0.5">฿{formatPrice(item.price)}</div>
                 {item.item_type && <div className="text-xs text-neutral-400 mt-1">{item.item_type}</div>}
@@ -99,15 +74,6 @@ function Row({ item }) {
             </div>
 
             <div className="flex flex-col items-end gap-2 shrink-0">
-                {needsProof && (
-                    <Link
-                        href={route('items.proof.show', item.id)}
-                        className="flex items-center gap-1 text-xs text-white px-3 py-1.5 rounded-full bg-neutral-900 hover:bg-black transition-colors"
-                    >
-                        <span className="material-symbols-outlined text-[15px]">verified_user</span>
-                        {proofLabel}
-                    </Link>
-                )}
                 <div className="flex gap-1.5">
                     {statusBtn('available', 'ขายอยู่')}
                     {statusBtn('sold', 'ขายแล้ว')}
@@ -176,7 +142,7 @@ function SellingOrderRow({ order }) {
     );
 }
 
-export default function Items({ items, counts, myItemCount, sellingOrders, unproofedCount }) {
+export default function Items({ items, counts, myItemCount, sellingOrders }) {
     const list = items?.data ?? [];
     const [tab, setTab] = useState('items');
     const [filter, setFilter] = useState('all');
@@ -194,16 +160,6 @@ export default function Items({ items, counts, myItemCount, sellingOrders, unpro
 
             <div className="mx-auto w-full max-w-6xl px-4 py-6">
                 <MarketHeader active="mine" myItemCount={myItemCount} />
-
-                {unproofedCount > 0 && (
-                    <div className="mt-4 mb-2 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 flex items-center gap-3">
-                        <span className="material-symbols-outlined text-amber-600 text-xl shrink-0">info</span>
-                        <p className="text-sm text-amber-800 flex-1">
-                            มีสินค้า <span className="font-bold">{unproofedCount}</span> รายการที่ยังไม่ได้ทำ{' '}
-                            <span className="font-semibold">"พิสูจน์สินค้า"</span> — กดปุ่มยืนยันที่รายการสินค้า ใช้เวลาประมาณ 5 นาที
-                        </p>
-                    </div>
-                )}
 
                 {/* Sub tabs */}
                 <div className="inline-flex items-center gap-1 bg-neutral-100 rounded-full p-1 mb-6">
