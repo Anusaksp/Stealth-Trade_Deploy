@@ -41,8 +41,20 @@ export default function Show({ request, item, sellerCode, angles, listingPhotos,
     const submit = (e) => {
         e.preventDefault();
         transform((d) => ({ ...d, confidence: d.decision === 'approve' && d.confidence ? d.confidence : null }));
-        post(route('admin.proofs.decide', request.id));
+        post(route('admin.proofs.decide', request.id), {
+            // ถ้าไม่ผ่าน อย่าเด้งขึ้นบนสุด — บนมือถือจะดูเหมือนกดแล้วไม่เกิดอะไร
+            preserveScroll: true,
+        });
     };
+
+    // บอกตรงปุ่มเลยว่ายังขาดอะไร
+    const missing = !data.decision
+        ? 'เลือกผลการตรวจก่อน'
+        : data.decision === 'approve' && !data.confidence
+          ? 'เลือกระดับความมั่นใจก่อนอนุมัติ'
+          : data.decision !== 'approve' && !data.note.trim()
+            ? 'ใส่หมายเหตุถึงผู้ขายก่อน'
+            : null;
 
     const current = angles.find((a) => a.key === tab);
     const listing = listingPhotos[tab];
@@ -152,25 +164,6 @@ export default function Show({ request, item, sellerCode, angles, listingPhotos,
 
                         {reviewable ? (
                             <Card className="p-5 space-y-4">
-                                <div>
-                                    <div className="flex items-baseline justify-between">
-                                        <div className="text-sm font-bold text-neutral-900">ระดับความมั่นใจ</div>
-                                        <span className="font-mono text-sm font-bold">{data.confidence * 20}%</span>
-                                    </div>
-                                    <div className="flex gap-1.5 mt-2">
-                                        {[1, 2, 3, 4, 5].map((n) => (
-                                            <button
-                                                key={n}
-                                                type="button"
-                                                onClick={() => setData('confidence', n)}
-                                                className={`flex-1 h-8 rounded-lg ${n <= data.confidence ? 'bg-[#0a0a0a]' : 'bg-[#e2e2e2] hover:bg-[#d0d0d0]'}`}
-                                                aria-label={`${n * 20}%`}
-                                            />
-                                        ))}
-                                    </div>
-                                    {errors.confidence && <p className="text-xs text-neutral-900 mt-1">{errors.confidence}</p>}
-                                </div>
-
                                 <div className="space-y-2">
                                     {DECISIONS.map((d) => (
                                         <button
@@ -193,6 +186,31 @@ export default function Show({ request, item, sellerCode, angles, listingPhotos,
                                     {errors.decision && <p className="text-xs text-neutral-900">{errors.decision}</p>}
                                 </div>
 
+                                {data.decision === 'approve' && (
+                                <div className="si-fade">
+                                    <div className="flex items-baseline justify-between">
+                                        <div className="text-sm font-bold text-neutral-900">ระดับความมั่นใจ</div>
+                                        <span className="font-mono text-sm font-bold">{data.confidence * 20}%</span>
+                                    </div>
+                                    <div className="flex gap-1.5 mt-2">
+                                        {[1, 2, 3, 4, 5].map((n) => (
+                                            <button
+                                                key={n}
+                                                type="button"
+                                                onClick={() => setData('confidence', n)}
+                                                className={`flex-1 h-11 rounded-xl text-xs font-semibold ${
+                                                    n <= data.confidence ? 'bg-[#0a0a0a] text-white' : 'bg-[#e2e2e2] text-neutral-600 hover:bg-[#d0d0d0]'
+                                                }`}
+                                                aria-label={`${n * 20}%`}
+                                            >
+                                                {n * 20}%
+                                            </button>
+                                        ))}
+                                    </div>
+                                    {errors.confidence && <p className="text-xs text-neutral-900 mt-1">{errors.confidence}</p>}
+                                </div>
+                                )}
+
                                 <div>
                                     <label className="text-sm font-bold text-neutral-900">
                                         หมายเหตุถึงผู้ขาย{data.decision && data.decision !== 'approve' ? ' *' : ''}
@@ -207,9 +225,17 @@ export default function Show({ request, item, sellerCode, angles, listingPhotos,
                                     {errors.note && <p className="text-xs text-neutral-900 mt-1">{errors.note}</p>}
                                 </div>
 
-                                <PrimaryButton type="submit" disabled={processing || !data.decision} className="w-full">
-                                    บันทึกผล
-                                </PrimaryButton>
+                                <div>
+                                    <PrimaryButton type="submit" disabled={processing || !!missing} className="w-full">
+                                        {processing ? 'กำลังบันทึก...' : 'บันทึกผล'}
+                                    </PrimaryButton>
+                                    {missing && !processing && (
+                                        <p className="text-xs text-neutral-500 text-center mt-2 flex items-center justify-center gap-1">
+                                            <Icon name="info" size={14} />
+                                            {missing}
+                                        </p>
+                                    )}
+                                </div>
                             </Card>
                         ) : (
                             <Card className="p-5 text-sm text-neutral-600">
