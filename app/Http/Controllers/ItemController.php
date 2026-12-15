@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Http\Requests\StoreItemRequest;
 use App\Http\Requests\UpdateItemRequest;
 use App\Models\Item;
+use App\Models\ItemProof;
 use App\Models\ItemType;
 use App\Models\Order;
 use Illuminate\Http\RedirectResponse;
@@ -18,7 +19,7 @@ class ItemController extends Controller
     public function index(Request $request): Response
     {
         $query = Item::query()
-            ->with(['images', 'itemType', 'user.profile', 'pickupAddress'])
+            ->with(['images', 'itemType', 'user.profile', 'pickupAddress', 'proof'])
             ->where('status', Item::STATUS_AVAILABLE);
 
         $search = $request->query('search');
@@ -26,6 +27,8 @@ class ItemController extends Controller
         $minPrice = $request->query('min_price');
         $maxPrice = $request->query('max_price');
         $sort = $request->query('sort', 'recommended');
+        $verified = $request->query('verified');
+        $minConfidence = $request->query('min_confidence');
 
         if ($search) {
             $query->where(function ($q) use ($search) {
@@ -46,10 +49,21 @@ class ItemController extends Controller
             $query->where('price', '<=', (float) $maxPrice);
         }
 
+        if ($verified !== null && $verified !== '' && $verified !== '0') {
+            $query->whereHas('proof', fn ($p) => $p->where('status', ItemProof::STATUS_VERIFIED));
+        }
+
+        if ($minConfidence !== null && $minConfidence !== '') {
+            $query->whereHas('proof', fn ($p) => $p->where('confidence_score', '>=', (int) $minConfidence));
+        }
+
         if ($sort === 'price_asc') {
             $query->orderBy('price', 'asc');
         } elseif ($sort === 'price_desc') {
             $query->orderBy('price', 'desc');
+        } elseif ($sort === 'confidence_desc') {
+            $query->withAggregate('proof', 'confidence_score')
+                ->orderByRaw('COALESCE(proof_confidence_score, 0) DESC');
         } else {
             $query->latest();
         }
@@ -69,6 +83,8 @@ class ItemController extends Controller
                 'min_price' => $minPrice,
                 'max_price' => $maxPrice,
                 'sort' => $sort,
+                'verified' => $verified,
+                'min_confidence' => $minConfidence,
             ],
         ]);
     }
@@ -105,7 +121,7 @@ class ItemController extends Controller
 
     public function show(Item $item): Response
     {
-        $item->load(['images', 'itemType', 'user.profile', 'pickupAddress']);
+        $item->load(['images', 'itemType', 'user.profile', 'pickupAddress', 'proof']);
 
         $related = Item::query()
             ->with(['images', 'itemType'])
@@ -193,7 +209,7 @@ class ItemController extends Controller
         $base = Item::where('user_id', auth()->id());
 
         $items = (clone $base)
-            ->with(['images', 'itemType', 'user.profile', 'pickupAddress'])
+            ->with(['images', 'itemType', 'user.profile', 'pickupAddress', 'proof'])
             ->latest()
             ->paginate(12)
             ->through(fn (Item $item) => $this->serialize($item));
@@ -213,6 +229,10 @@ class ItemController extends Controller
                 'available' => (clone $base)->where('status', Item::STATUS_AVAILABLE)->count(),
                 'sold' => (clone $base)->where('status', Item::STATUS_SOLD)->count(),
             ],
+            'unproofedCount' => (clone $base)->where(function ($q) {
+                $q->whereDoesntHave('proof')
+                    ->orWhereHas('proof', fn ($p) => $p->whereNotIn('status', [ItemProof::STATUS_PENDING, ItemProof::STATUS_VERIFIED]));
+            })->count(),
         ]);
     }
 
@@ -233,6 +253,9 @@ class ItemController extends Controller
                 'id' => $img->id,
                 'path' => $img->path,
             ])->values(),
+            'verification' => $item->relationLoaded('proof') && $item->proof
+                ? ['status' => $item->proof->status, 'confidence' => $item->proof->confidence_score]
+                : null,
         ];
 
         if ($full) {
@@ -247,10 +270,26 @@ class ItemController extends Controller
                 'province' => $item->pickupAddress->province,
                 'postal_code' => $item->pickupAddress->postal_code,
             ] : null;
+            $data['verification'] = $item->relationLoaded('proof') && $item->proof
+                ? $this->serializeVerification($item->proof)
+                : null;
         } else {
             $data['seller_name'] = $item->user?->profile?->display_name ?: $item->user?->name;
         }
 
         return $data;
+    }
+
+    private function serializeVerification(ItemProof $proof): array
+    {
+        return [
+            'status' => $proof->status,
+            'confidence' => $proof->confidence_score,
+            'verification_code' => $proof->verification_code,
+            'condition' => $proof->condition,
+            'defects' => $proof->defects,
+            'photos' => $proof->photos ?? [],
+            'reviewed_at' => $proof->reviewed_at?->toISOString(),
+        ];
     }
 }

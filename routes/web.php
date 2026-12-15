@@ -2,9 +2,11 @@
 
 use App\Http\Controllers\AccountController;
 use App\Http\Controllers\AddressController;
+use App\Http\Controllers\AdminController;
 use App\Http\Controllers\ChatController;
 use App\Http\Controllers\GoogleLoginController;
 use App\Http\Controllers\ItemController;
+use App\Http\Controllers\ItemProofController;
 use App\Http\Controllers\OrderController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\SellerController;
@@ -82,6 +84,16 @@ Route::get('/images/{path}', function (string $path) {
     return Storage::response($path);
 })->where('path', '.*')->name('images.show');
 
+// ── แอดมิน (ล็อกอินแยก) ──
+Route::get('/admin/login', [AdminController::class, 'login'])->name('admin.login');
+Route::post('/admin/login', [AdminController::class, 'authenticate'])->name('admin.authenticate');
+Route::middleware('admin')->group(function () {
+    Route::get('/admin', [AdminController::class, 'index'])->name('admin.index');
+    Route::get('/admin/proofs/{proof}', [AdminController::class, 'show'])->name('admin.proofs.show');
+    Route::post('/admin/proofs/{proof}/review', [AdminController::class, 'review'])->name('admin.proofs.review');
+    Route::post('/admin/logout', [AdminController::class, 'logout'])->name('admin.logout');
+});
+
 Route::middleware('auth')->group(function () {
     // ลงขาย / จัดการสินค้า
     Route::get('/sell', [ItemController::class, 'create'])->name('items.create');
@@ -89,6 +101,11 @@ Route::middleware('auth')->group(function () {
     Route::get('/items/{item}/edit', [ItemController::class, 'edit'])->name('items.edit');
     Route::post('/items/{item}', [ItemController::class, 'update'])->name('items.update');
     Route::delete('/items/{item}', [ItemController::class, 'destroy'])->name('items.destroy');
+
+    // พิสูจน์สินค้า (Proof Stock)
+    Route::get('/items/{item}/proof', [ItemProofController::class, 'show'])->name('items.proof.show');
+    Route::post('/items/{item}/proof/start', [ItemProofController::class, 'start'])->name('items.proof.start');
+    Route::post('/items/{item}/proof', [ItemProofController::class, 'store'])->name('items.proof.store');
 
     // บัญชีของฉัน
     Route::get('/account/profile', [AccountController::class, 'profile'])->name('account.profile');

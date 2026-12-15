@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
 class Item extends Model
@@ -51,6 +52,11 @@ class Item extends Model
     public function images(): HasMany
     {
         return $this->hasMany(ItemImage::class)->orderBy('sort_order');
+    }
+
+    public function proof(): HasOne
+    {
+        return $this->hasOne(ItemProof::class);
     }
 
     public function coverImage(): ?ItemImage

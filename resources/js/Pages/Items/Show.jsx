@@ -1,4 +1,4 @@
-import { Head, Link, useForm } from '@inertiajs/react';
+import { Head, Link, router, useForm } from '@inertiajs/react';
 import { useState } from 'react';
 import StealthTradeLayout from '@/Layouts/StealthTradeLayout';
 
@@ -30,8 +30,12 @@ function ItemCard({ item }) {
 
 export default function Show({ item, canManage, related }) {
     const [idx, setIdx] = useState(0);
+    const [showWarning, setShowWarning] = useState(false);
     const images = item.images ?? [];
     const active = images[idx] ?? images[0];
+    const verification = item.verification;
+    const isVerified = verification?.status === 'verified';
+    const needsWarning = !canManage && !isVerified;
 
     return (
         <StealthTradeLayout>
@@ -41,11 +45,20 @@ export default function Show({ item, canManage, related }) {
                 <div className="grid md:grid-cols-2 gap-6">
                     {/* Gallery */}
                     <div>
-                        <div className="aspect-square bg-neutral-100 rounded-2xl overflow-hidden border border-neutral-200">
+                        <div className="aspect-square bg-neutral-100 rounded-2xl overflow-hidden border border-neutral-200 relative">
                             {active ? (
                                 <img src={`/images/${active.path}`} alt={item.name} className="w-full h-full object-cover" />
                             ) : (
                                 <div className="w-full h-full flex items-center justify-center text-neutral-300">ไม่มีรูป</div>
+                            )}
+                            {!canManage && (
+                                <span
+                                    className={`absolute top-2 left-2 text-[11px] px-2.5 py-1 rounded-full ${
+                                        isVerified ? 'bg-neutral-900 text-white' : 'border border-dashed border-neutral-400 bg-white/90 text-neutral-500'
+                                    }`}
+                                >
+                                    {isVerified ? `พิสูจน์แล้ว · ${verification.confidence}%` : 'ยังไม่พิสูจน์'}
+                                </span>
                             )}
                         </div>
                         {images.length > 1 && (
@@ -83,6 +96,66 @@ export default function Show({ item, canManage, related }) {
                             <span>{new Date(item.created_at).toLocaleDateString('th-TH')}</span>
                         </div>
 
+                        {!canManage &&
+                            (isVerified ? (
+                                <>
+                                    <div className="rounded-xl bg-neutral-900 text-neutral-100 p-4 space-y-3">
+                                        <div className="text-[10px] font-semibold tracking-[0.15em] text-neutral-400 uppercase">
+                                            Proof of Stock · Verified{' '}
+                                            {verification.reviewed_at ? new Date(verification.reviewed_at).toLocaleDateString('th-TH') : ''}
+                                        </div>
+                                        <div className="text-sm text-neutral-100">ผู้ขายพิสูจน์แล้วว่ามีของจริง</div>
+                                        <div>
+                                            <div className="flex items-center justify-between text-xs text-neutral-300 mb-1.5">
+                                                <span>ระดับความมั่นใจ</span>
+                                                <span className="text-lg font-bold text-white">{verification.confidence}%</span>
+                                            </div>
+                                            <div className="h-1.5 rounded-full bg-neutral-700 overflow-hidden">
+                                                <div className="h-full bg-emerald-400" style={{ width: `${verification.confidence}%` }} />
+                                            </div>
+                                        </div>
+                                        <ul className="space-y-1.5 text-xs text-neutral-300">
+                                            <li className="flex items-center gap-2">
+                                                <span className="material-symbols-outlined text-[15px] text-emerald-400">check_circle</span>
+                                                รูปจริง 4 มุม (ตรวจ EXIF แล้ว)
+                                            </li>
+                                            <li className="flex items-center gap-2">
+                                                <span className="material-symbols-outlined text-[15px] text-emerald-400">check_circle</span>
+                                                รูปคู่รหัสยืนยัน {verification.verification_code}
+                                            </li>
+                                            <li className="flex items-center gap-2">
+                                                <span className="material-symbols-outlined text-[15px] text-emerald-400">check_circle</span>
+                                                ข้อมูลตรงกับรุ่นสินค้า
+                                            </li>
+                                            <li className="flex items-center gap-2">
+                                                <span className="material-symbols-outlined text-[15px] text-emerald-400">check_circle</span>
+                                                แอดมินตรวจและอนุมัติ
+                                            </li>
+                                        </ul>
+                                    </div>
+
+                                    {verification.defects && (
+                                        <div className="rounded-xl border border-neutral-200 p-4">
+                                            <div className="text-sm font-semibold text-neutral-900">ตำหนิที่ผู้ขายแจ้ง</div>
+                                            <p className="text-sm text-neutral-600 mt-1 whitespace-pre-line">{verification.defects}</p>
+                                        </div>
+                                    )}
+                                </>
+                            ) : (
+                                <div className="space-y-2">
+                                    <span className="inline-block text-xs px-2.5 py-1 rounded-full bg-neutral-100 text-neutral-500">
+                                        ยังไม่ยืนยัน · ความมั่นใจ 0%
+                                    </span>
+                                    <div className="rounded-xl bg-neutral-100 p-4 text-xs text-neutral-500 space-y-1.5">
+                                        <p className="flex items-center gap-1.5">
+                                            <span className="material-symbols-outlined text-[15px]">lock</span>
+                                            ชำระเงินจะถูกพักไว้จนกว่าจะยืนยันรับสินค้า
+                                        </p>
+                                        <p>จัดส่งผ่านตัวกลาง เพื่อความปลอดภัยในการซื้อขาย</p>
+                                    </div>
+                                </div>
+                            ))}
+
                         {item.description && (
                             <div className="pt-1">
                                 <h2 className="text-sm font-semibold text-neutral-700 mb-1">รายละเอียด</h2>
@@ -113,12 +186,13 @@ export default function Show({ item, canManage, related }) {
                             </div>
                         ) : (
                             <div className="flex gap-2 pt-2">
-                                <Link
-                                    href={route('orders.checkout', item.id)}
+                                <button
+                                    type="button"
+                                    onClick={() => (needsWarning ? setShowWarning(true) : router.get(route('orders.checkout', item.id)))}
                                     className="flex-1 px-4 py-3 bg-neutral-900 hover:bg-black text-white text-sm font-semibold rounded-xl transition-colors text-center"
                                 >
                                     ซื้อเลย
-                                </Link>
+                                </button>
                                 
                             </div>
                         )}
@@ -155,6 +229,42 @@ export default function Show({ item, canManage, related }) {
                     </div>
                 )}
             </div>
+
+            {showWarning && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+                    <div className="absolute inset-0 bg-black/50" onClick={() => setShowWarning(false)} />
+                    <div className="relative bg-white rounded-2xl shadow-xl max-w-sm w-full p-6">
+                        <span className="w-12 h-12 rounded-full bg-amber-100 text-amber-700 flex items-center justify-center text-2xl material-symbols-outlined">
+                            warning
+                        </span>
+                        <h3 className="text-lg font-bold text-neutral-900 mt-3">สินค้ายังไม่ได้รับการยืนยัน</h3>
+                        <p className="text-sm text-neutral-500 mt-2">ผู้ขายยังไม่ได้ยืนยันว่าสินค้ามีอยู่จริง โปรดตรวจสอบรายละเอียดและสอบถามผู้ขายก่อนสั่งซื้อ</p>
+                        <p className="text-xs text-neutral-400 mt-2">ชำระเงินจะถูกพักไว้จนกว่าจะยืนยันรับสินค้า หากสินค้าไม่ตรงตามที่ลงขายสามารถขอคืนเงินได้</p>
+                        <div className="mt-5 flex flex-col gap-2">
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setShowWarning(false);
+                                    router.get(route('orders.checkout', item.id));
+                                }}
+                                className="w-full px-4 py-2.5 bg-neutral-900 hover:bg-black text-white text-sm font-semibold rounded-xl transition-colors"
+                            >
+                                เข้าใจแล้ว ดำเนินการซื้อต่อ
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setShowWarning(false);
+                                    router.get(route('items.index'), { verified: 1 });
+                                }}
+                                className="w-full px-4 py-2.5 border border-neutral-300 text-neutral-700 text-sm font-semibold rounded-xl hover:border-neutral-500 transition-colors"
+                            >
+                                ดูสินค้าที่ยืนยันแล้ว
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
         </StealthTradeLayout>
     );
 }

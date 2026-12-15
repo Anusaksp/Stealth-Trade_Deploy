@@ -7,14 +7,22 @@ function formatPrice(price) {
     return Number(price).toLocaleString('th-TH', { maximumFractionDigits: 2 });
 }
 
+function verificationBadge(v) {
+    if (!v) return { text: 'ยังไม่พิสูจน์', cls: 'border border-dashed border-neutral-400 bg-white/90 text-neutral-500' };
+    if (v.status === 'verified') return { text: `พิสูจน์แล้ว · ${v.confidence}%`, cls: 'bg-neutral-900 text-white' };
+    if (v.status === 'pending') return { text: 'กำลังตรวจสอบ', cls: 'bg-neutral-500 text-white' };
+    return { text: 'ยังไม่พิสูจน์', cls: 'border border-dashed border-neutral-400 bg-white/90 text-neutral-500' };
+}
+
 function ItemCard({ item }) {
     const cover = item.images?.[0]?.path;
+    const badge = verificationBadge(item.verification);
     return (
         <Link
             href={route('items.show', item.id)}
             className="group bg-white rounded-2xl border border-neutral-200 shadow-sm hover:shadow-md hover:border-neutral-300 transition-all overflow-hidden flex flex-col"
         >
-            <div className="aspect-square bg-neutral-100 overflow-hidden">
+            <div className="aspect-square bg-neutral-100 overflow-hidden relative">
                 {cover ? (
                     <img
                         src={`/images/${cover}`}
@@ -25,6 +33,7 @@ function ItemCard({ item }) {
                 ) : (
                     <div className="w-full h-full flex items-center justify-center text-neutral-300">ไม่มีรูป</div>
                 )}
+                <span className={`absolute top-2 left-2 text-[10px] px-2 py-0.5 rounded-full ${badge.cls}`}>{badge.text}</span>
             </div>
             <div className="p-3.5 flex flex-col gap-1">
                 <div className="flex items-center justify-between gap-2">
@@ -52,6 +61,8 @@ export default function Index({ items, filters, itemTypes, myItemCount }) {
     const [minPrice, setMinPrice] = useState(filters?.min_price ?? '');
     const [maxPrice, setMaxPrice] = useState(filters?.max_price ?? '');
     const [sort, setSort] = useState(filters?.sort ?? 'recommended');
+    const [verifiedOnly, setVerifiedOnly] = useState(!!filters?.verified);
+    const [conf80, setConf80] = useState(!!filters?.min_confidence);
 
     const applyFilters = (overrides = {}) => {
         const q = {
@@ -60,6 +71,8 @@ export default function Index({ items, filters, itemTypes, myItemCount }) {
             min_price: minPrice || undefined,
             max_price: maxPrice || undefined,
             sort: sort === 'recommended' ? undefined : sort,
+            verified: verifiedOnly ? 1 : undefined,
+            min_confidence: conf80 ? 80 : undefined,
             ...overrides,
         };
         Object.keys(q).forEach((k) => {
@@ -85,16 +98,30 @@ export default function Index({ items, filters, itemTypes, myItemCount }) {
         applyFilters({ sort: v });
     };
 
+    const toggleVerified = () => {
+        const next = !verifiedOnly;
+        setVerifiedOnly(next);
+        applyFilters({ verified: next ? 1 : undefined });
+    };
+
+    const toggleConf = () => {
+        const next = !conf80;
+        setConf80(next);
+        applyFilters({ min_confidence: next ? 80 : undefined });
+    };
+
     const clearAll = () => {
         setSearch('');
         setItemTypeId('');
         setMinPrice('');
         setMaxPrice('');
         setSort('recommended');
+        setVerifiedOnly(false);
+        setConf80(false);
         router.get(route('items.index'), {}, { preserveState: true, replace: true });
     };
 
-    const hasFilter = !!(filters?.search || filters?.item_type_id || filters?.min_price || filters?.max_price);
+    const hasFilter = !!(filters?.search || filters?.item_type_id || filters?.min_price || filters?.max_price || filters?.verified || filters?.min_confidence);
 
     return (
         <StealthTradeLayout>
@@ -165,6 +192,28 @@ export default function Index({ items, filters, itemTypes, myItemCount }) {
                             className="rounded-xl border border-neutral-300 bg-white text-neutral-800 px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-neutral-500"
                         />
                     </div>
+
+                    <div className="flex items-center gap-2 flex-wrap">
+                        <button
+                            type="button"
+                            onClick={toggleVerified}
+                            className={`flex items-center gap-1.5 text-sm px-3.5 py-2 rounded-xl border transition-colors ${
+                                verifiedOnly ? 'bg-neutral-900 text-white border-neutral-900' : 'bg-white text-neutral-600 border-neutral-300 hover:border-neutral-500'
+                            }`}
+                        >
+                            <span className="material-symbols-outlined text-[16px]">verified</span>
+                            พิสูจน์แล้วเท่านั้น
+                        </button>
+                        <button
+                            type="button"
+                            onClick={toggleConf}
+                            className={`text-sm px-3.5 py-2 rounded-xl border transition-colors ${
+                                conf80 ? 'bg-neutral-900 text-white border-neutral-900' : 'bg-white text-neutral-600 border-neutral-300 hover:border-neutral-500'
+                            }`}
+                        >
+                            ความมั่นใจ 80%+
+                        </button>
+                    </div>
                 </form>
 
                 {/* Result count + sort */}
@@ -180,6 +229,7 @@ export default function Index({ items, filters, itemTypes, myItemCount }) {
                             className="rounded-lg border border-neutral-300 bg-white text-neutral-800 px-2.5 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-neutral-500"
                         >
                             <option value="recommended">แนะนำล่าสุด</option>
+                            <option value="confidence_desc">ความมั่นใจสูงสุด</option>
                             <option value="price_asc">ราคาต่ำ → สูง</option>
                             <option value="price_desc">ราคาสูง → ต่ำ</option>
                         </select>

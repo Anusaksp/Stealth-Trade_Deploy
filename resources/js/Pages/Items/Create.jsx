@@ -178,6 +178,11 @@ export default function Create({ itemTypes, addresses }) {
                         )}
                     </div>
 
+                    {/* Notice: unverified after listing */}
+                    <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+                        หลังลงขาย สินค้าจะถูกติดป้าย <span className="font-semibold">"ยังไม่ยืนยัน"</span> จนกว่าจะทำ "พิสูจน์สินค้า" และผ่านการตรวจจากแอดมิน
+                    </div>
+
                     {/* Submit */}
                     <div className="flex items-center gap-3 pt-2">
                         <button
