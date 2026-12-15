@@ -18,7 +18,8 @@ RUN apt-get update && apt-get install -y \
 # ตั้งค่า PHP upload limits (รองรับรูปสินค้าขนาดใหญ่ขึ้น)
 RUN echo "upload_max_filesize=20M" > /usr/local/etc/php/conf.d/uploads.ini \
     && echo "post_max_size=60M" >> /usr/local/etc/php/conf.d/uploads.ini \
-    && echo "memory_limit=256M" >> /usr/local/etc/php/conf.d/uploads.ini
+    && echo "memory_limit=256M" >> /usr/local/etc/php/conf.d/uploads.ini \
+    && echo "max_file_uploads=100" >> /usr/local/etc/php/conf.d/uploads.ini
 
 # 2. เปิดใช้งาน mod_rewrite ของ Apache
 RUN a2enmod rewrite

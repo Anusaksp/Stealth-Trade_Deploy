@@ -33,10 +33,19 @@ class StoreItemRequest extends FormRequest
             'photos' => ['required', 'array'],
         ];
 
-        // รูปตอนลงขายบังคับครบ 4 มุม (อัปโหลดจากเครื่องได้ — server re-encode ลบ GPS)
-        foreach (Item::PHOTO_ANGLES as $angle) {
+        // รูปตอนลงขายบังคับครบทุกมุม (อัปโหลดจากเครื่องได้ — server re-encode ลบ GPS)
+        foreach (Item::LISTING_BASE_ANGLES as $angle) {
             $rules["photos.$angle"] = ['required', 'image', 'mimes:jpeg,jpg,png,webp', 'max:10240'];
         }
+
+        // ตำหนิแต่ละรายการต้องมีรูปของตัวเอง
+        if (! $this->boolean('no_defects')) {
+            $rules['defects.*.photo'] = ['required', 'image', 'mimes:jpeg,jpg,png,webp', 'max:10240'];
+        }
+
+        // รูปเพิ่มเติม ไม่บังคับ ไม่จำกัดจำนวน (จำกัดจริงโดย max_file_uploads / post_max_size ของ PHP)
+        $rules['extra_photos'] = ['nullable', 'array'];
+        $rules['extra_photos.*'] = ['image', 'mimes:jpeg,jpg,png,webp', 'max:10240'];
 
         return $rules;
     }
@@ -66,7 +75,14 @@ class StoreItemRequest extends FormRequest
             'photos.*.image' => 'ไฟล์ต้องเป็นรูปภาพเท่านั้น',
             'photos.*.mimes' => 'รองรับเฉพาะ JPG, PNG, WEBP',
             'photos.*.max' => 'รูปต้องมีขนาดไม่เกิน 10MB',
+            'extra_photos.*.image' => 'ไฟล์ต้องเป็นรูปภาพเท่านั้น',
+            'extra_photos.*.mimes' => 'รองรับเฉพาะ JPG, PNG, WEBP',
+            'extra_photos.*.max' => 'รูปต้องมีขนาดไม่เกิน 10MB',
             'defects.*.description.required' => 'กรอกคำอธิบายตำหนิ',
+            'defects.*.photo.required' => 'ต้องมีรูปตำหนินี้',
+            'defects.*.photo.image' => 'ไฟล์ต้องเป็นรูปภาพเท่านั้น',
+            'defects.*.photo.mimes' => 'รองรับเฉพาะ JPG, PNG, WEBP',
+            'defects.*.photo.max' => 'รูปต้องมีขนาดไม่เกิน 10MB',
         ];
     }
 }

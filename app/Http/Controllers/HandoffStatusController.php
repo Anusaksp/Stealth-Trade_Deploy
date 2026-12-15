@@ -36,7 +36,7 @@ class HandoffStatusController extends Controller
 
         $draft = $item->proofRequests()->where('status', ProofRequest::STATUS_DRAFT)->latest('id')->first();
         $taken = $draft ? $draft->photos()->count() : 0;
-        $total = $draft ? count($draft->allowedAngles()) : count(ProofRequest::ANGLES);
+        $total = $draft ? count($draft->allowedAngles()) : count(ProofRequest::anglesFor($item));
 
         // เสร็จเมื่อถ่ายครบทุกมุม (ไปตรวจ/ส่งต่อบนคอมได้) หรือส่งให้แอดมินจากมือถือไปแล้ว
         $submitted = ! $draft && $item->proofRequests()->where('status', '!=', ProofRequest::STATUS_DRAFT)

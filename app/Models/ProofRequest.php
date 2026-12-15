@@ -17,6 +17,14 @@ class ProofRequest extends Model
     /** มุมที่ต้องถ่ายตอนพิสูจน์ครั้งแรก (ตรงกับรูปตอนลงขาย) */
     public const ANGLES = ['front', 'back', 'side', 'defect_serial'];
 
+    /** สินค้าไม่มีตำหนิ: ถ่ายด้านข้างอีกด้านแทนรูปตำหนิ / Serial */
+    public const ANGLES_NO_DEFECTS = ['front', 'back', 'side', 'side_other'];
+
+    public static function anglesFor(Item $item): array
+    {
+        return $item->no_defects ? self::ANGLES_NO_DEFECTS : self::ANGLES;
+    }
+
     /** อายุรหัสยืนยัน (นาที) */
     public const CODE_TTL_MINUTES = 15;
 
@@ -65,7 +73,7 @@ class ProofRequest extends Model
 
     public function allowedAngles(): array
     {
-        return self::ANGLES;
+        return self::anglesFor($this->item);
     }
 
     public function captureCode(): string

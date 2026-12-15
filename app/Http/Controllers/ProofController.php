@@ -100,7 +100,7 @@ class ProofController extends Controller
             'deadline' => $draft->code_expires_at->toISOString(),
             'deadlineLabel' => 'หมดอายุใน',
             'uploadUrl' => route('capture.store', $token),
-            'angles' => Angles::describe(ProofRequest::ANGLES),
+            'angles' => Angles::describe($draft->allowedAngles()),
             'photos' => $this->photoMap($draft),
             'doneUrl' => route('items.proof.review', $item),
             'submitUrl' => null,
@@ -133,7 +133,7 @@ class ProofController extends Controller
                 'reviewed_at' => $req->reviewed_at?->toISOString(),
                 'admin_note' => $req->status !== ProofRequest::STATUS_DRAFT ? $req->admin_note : null,
             ],
-            'angles' => Angles::describe(ProofRequest::ANGLES),
+            'angles' => Angles::describe($req->allowedAngles()),
             'photos' => $this->photoMap($req),
             'checks' => $checks,
             'complete' => $checks['all_angles'] && $checks['watermark'],
@@ -237,7 +237,7 @@ class ProofController extends Controller
     {
         return [
             'in_app' => $photos->isNotEmpty(),
-            'all_angles' => collect(ProofRequest::ANGLES)->every(fn ($a) => $photos->contains('angle', $a)),
+            'all_angles' => collect($req->allowedAngles())->every(fn ($a) => $photos->contains('angle', $a)),
             'watermark' => $photos->isNotEmpty() && $photos->every(fn ($p) => hash_equals($req->code, $p->watermark_code)),
             'in_window' => $photos->isNotEmpty() && $photos->every(
                 fn ($p) => $p->captured_at->betweenIncluded($req->code_issued_at, $req->code_expires_at)

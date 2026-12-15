@@ -35,6 +35,15 @@ class Item extends Model
     /** มุมรูปตอนลงขาย */
     public const PHOTO_ANGLES = ['front', 'back', 'side', 'defect_serial'];
 
+    /** มุมที่ต้องมีตอนลงขายเสมอ — รูปตำหนิแนบมากับตำหนิแต่ละรายการ (1 ตำหนิ 1 รูป) */
+    public const LISTING_BASE_ANGLES = ['front', 'back', 'side'];
+
+    /** รูปตำหนิรายการแรกใช้มุม defect_serial (เทียบกับรูปพิสูจน์) รายการถัดไปใช้ defect */
+    public static function defectPhotoAngle(int $index): string
+    {
+        return $index === 0 ? 'defect_serial' : 'defect';
+    }
+
     /** พลาดชาเลนจ์ครบเท่านี้ → ป้ายพิสูจน์หลุด */
     public const MAX_MISSED_CHALLENGES = 2;
 

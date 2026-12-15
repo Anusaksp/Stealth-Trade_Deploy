@@ -95,12 +95,27 @@ class ItemController extends Controller
         $noDefects = $request->boolean('no_defects');
 
         // re-encode ก่อนเปิด transaction — ถ้ารูปเสีย ไม่ต้องสร้างสินค้าครึ่ง ๆ กลาง ๆ
+        $angles = Item::LISTING_BASE_ANGLES;
         $encoded = [];
-        foreach (Item::PHOTO_ANGLES as $angle) {
+        foreach ($angles as $angle) {
             $encoded[$angle] = $this->sanitizeOrFail($images, $request->file("photos.$angle"), "photos.$angle");
         }
+        $defects = [];
+        if (! $noDefects) {
+            foreach (array_values((array) $request->input('defects', [])) as $i => $d) {
+                $defects[] = [
+                    'description' => $d['description'],
+                    'position' => $d['position'] ?? null,
+                    'photo' => $this->sanitizeOrFail($images, $request->file("defects.$i.photo"), "defects.$i.photo"),
+                ];
+            }
+        }
+        $extras = [];
+        foreach ((array) $request->file('extra_photos', []) as $i => $file) {
+            $extras[] = $this->sanitizeOrFail($images, $file, "extra_photos.$i");
+        }
 
-        $item = DB::transaction(function () use ($request, $noDefects, $encoded) {
+        $item = DB::transaction(function () use ($request, $noDefects, $angles, $encoded, $defects, $extras) {
             $item = Item::create([
                 'user_id' => $request->user()->id,
                 'item_type_id' => $request->item_type_id,
@@ -113,19 +128,26 @@ class ItemController extends Controller
                 'no_defects' => $noDefects,
             ]);
 
-            if (! $noDefects) {
-                foreach ($request->input('defects', []) as $d) {
-                    $item->defects()->create([
-                        'description' => $d['description'],
-                        'position' => $d['position'] ?? null,
-                    ]);
-                }
+            $order = 0;
+            $addImage = function (string $bytes, ?string $angle) use ($item, &$order) {
+                $path = 'items/'.Str::random(40).'.jpg';
+                Storage::put($path, $bytes);
+                $item->images()->create(['path' => $path, 'angle' => $angle, 'sort_order' => $order++]);
+            };
+
+            foreach ($angles as $angle) {
+                $addImage($encoded[$angle], $angle);
             }
 
-            foreach (Item::PHOTO_ANGLES as $i => $angle) {
-                $path = 'items/'.Str::random(40).'.jpg';
-                Storage::put($path, $encoded[$angle]);
-                $item->images()->create(['path' => $path, 'angle' => $angle, 'sort_order' => $i]);
+            // ตำหนิ 1 รายการ = 1 รูป ต่อจากรูปตามมุม
+            foreach ($defects as $i => $d) {
+                $item->defects()->create(['description' => $d['description'], 'position' => $d['position']]);
+                $addImage($d['photo'], Item::defectPhotoAngle($i));
+            }
+
+            // รูปเพิ่มเติม ต่อท้ายสุด (angle = null)
+            foreach ($extras as $bytes) {
+                $addImage($bytes, null);
             }
 
             return $item;

@@ -88,11 +88,11 @@ class ProofReviewController extends Controller
                 'defects' => $item->defects->map(fn ($d) => ['description' => $d->description, 'position' => $d->position])->values(),
             ],
             'sellerCode' => Anon::sellerCode($proofRequest->seller_id),
-            'angles' => Angles::describe(ProofRequest::ANGLES),
+            'angles' => Angles::describe($proofRequest->allowedAngles()),
             'listingPhotos' => $listing,
             'proofPhotos' => ProofController::photoMap($proofRequest),
             'watermark' => [
-                'total' => count(ProofRequest::ANGLES),
+                'total' => count($proofRequest->allowedAngles()),
                 'matched' => $photos->filter(fn ($p) => hash_equals($proofRequest->code, $p->watermark_code))->count(),
                 'in_window' => $photos->isNotEmpty() && $photos->every(
                     fn ($p) => $p->captured_at->betweenIncluded($proofRequest->code_issued_at, $proofRequest->code_expires_at)

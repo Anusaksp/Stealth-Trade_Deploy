@@ -35,12 +35,11 @@ class ProofStockTest extends TestCase
             'item_type_id' => $type->id,
             'description' => 'สภาพดี',
             'no_defects' => '0',
-            'defects' => [['description' => 'มุมปกพับ', 'position' => 'มุมขวาบน']],
+            'defects' => [['description' => 'มุมปกพับ', 'position' => 'มุมขวาบน', 'photo' => $this->jpeg()]],
             'photos' => [
                 'front' => $this->jpegWithExif(),
                 'back' => $this->jpeg(),
                 'side' => $this->jpeg(),
-                'defect_serial' => $this->jpeg(),
             ],
         ], $override);
     }
@@ -68,6 +67,61 @@ class ProofStockTest extends TestCase
             ->assertSessionDoesntHaveErrors();
 
         $this->assertSame(1, Item::count());
+    }
+
+    public function test_listing_without_defects_skips_defect_photo(): void
+    {
+        $seller = $this->seller();
+        $payload = $this->listingPayload(['defects' => [], 'no_defects' => '1']);
+
+        $this->actingAs($seller)->post(route('items.store'), $payload)
+            ->assertSessionDoesntHaveErrors();
+
+        $this->assertSame(['front', 'back', 'side'], Item::firstOrFail()->images()->pluck('angle')->all());
+    }
+
+    public function test_listing_accepts_any_number_of_extra_photos_after_angles(): void
+    {
+        $seller = $this->seller();
+        $payload = $this->listingPayload(['extra_photos' => [$this->jpeg(), $this->jpeg(), $this->jpeg()]]);
+
+        $this->actingAs($seller)->post(route('items.store'), $payload)->assertSessionDoesntHaveErrors();
+
+        $this->assertSame(
+            ['front', 'back', 'side', 'defect_serial', null, null, null],
+            Item::firstOrFail()->images()->pluck('angle')->all(),
+        );
+    }
+
+    public function test_listing_stores_one_photo_per_defect(): void
+    {
+        $seller = $this->seller();
+        $payload = $this->listingPayload(['defects' => [
+            ['description' => 'มุมปกพับ', 'position' => 'มุมขวาบน', 'photo' => $this->jpeg()],
+            ['description' => 'รอยปากกา', 'position' => 'หน้า 12', 'photo' => $this->jpeg()],
+        ]]);
+
+        $this->actingAs($seller)->post(route('items.store'), $payload)->assertSessionDoesntHaveErrors();
+
+        $item = Item::firstOrFail();
+        $this->assertSame(2, $item->defects()->count());
+        $this->assertSame(['front', 'back', 'side', 'defect_serial', 'defect'], $item->images()->pluck('angle')->all());
+
+        // ตำหนิที่ 2 ไม่มีรูป → ไม่ผ่าน
+        $payload['defects'][1]['photo'] = null;
+        $this->actingAs($seller)->post(route('items.store'), $payload)->assertSessionHasErrors('defects.1.photo');
+    }
+
+    public function test_listing_with_defects_still_requires_defect_photo(): void
+    {
+        $seller = $this->seller();
+        $payload = $this->listingPayload();
+        unset($payload['defects'][0]['photo']);
+
+        $this->actingAs($seller)->post(route('items.store'), $payload)
+            ->assertSessionHasErrors('defects.0.photo');
+
+        $this->assertSame(0, Item::count());
     }
 
     public function test_listing_stores_four_angles_strips_exif_and_redirects_to_proof_intro(): void
@@ -175,6 +229,28 @@ class ProofStockTest extends TestCase
         $this->mobile()->get($path)->assertStatus(410);
     }
 
+    public function test_proof_angles_swap_defect_photo_for_other_side_when_no_defects(): void
+    {
+        $seller = $this->seller();
+
+        // ไม่มีตำหนิ → ถ่ายด้านข้างอีกด้านแทน
+        $clean = $this->itemFor($seller, attrs: ['no_defects' => true]);
+        $this->actingAs($seller)->post(route('items.proof.start', $clean), ['confirm' => '1']);
+        $token = $this->openCamera(route('items.proof.capture', $clean));
+        $this->actingAs($seller)->upload($token, 'defect_serial')->assertUnprocessable();
+        $this->actingAs($seller)->upload($token, 'side_other')->assertCreated();
+        $angles = $this->actingAs($seller)->mobile()->get(route('items.proof.capture', $clean))
+            ->viewData('page')['props']['angles'];
+        $this->assertSame(['front', 'back', 'side', 'side_other'], array_column($angles, 'key'));
+
+        // มีตำหนิ → ยังต้องถ่ายตำหนิ / Serial
+        $dented = $this->itemFor($seller, attrs: ['no_defects' => false]);
+        $this->actingAs($seller)->post(route('items.proof.start', $dented), ['confirm' => '1']);
+        $token = $this->openCamera(route('items.proof.capture', $dented));
+        $this->actingAs($seller)->upload($token, 'side_other')->assertUnprocessable();
+        $this->actingAs($seller)->upload($token, 'defect_serial')->assertCreated();
+    }
+
     public function test_full_proof_flow_watermarks_and_admin_approves_once(): void
     {
         $seller = $this->seller();
@@ -185,7 +261,7 @@ class ProofStockTest extends TestCase
         $token = $this->openCamera(route('items.proof.capture', $item));
         $req = ProofRequest::firstOrFail();
 
-        foreach (ProofRequest::ANGLES as $angle) {
+        foreach ($req->allowedAngles() as $angle) {
             $this->actingAs($seller)->upload($token, $angle)->assertCreated()
                 ->assertJsonPath('photo.code', $req->code);
         }

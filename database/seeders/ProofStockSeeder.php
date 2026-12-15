@@ -98,7 +98,7 @@ class ProofStockSeeder extends Seeder
             'reviewed_at' => $admin ? $issued->copy()->addHours(3) : null,
         ]);
 
-        foreach (ProofRequest::ANGLES as $i => $angle) {
+        foreach (ProofRequest::anglesFor($item) as $i => $angle) {
             $captured = $issued->copy()->addMinutes(2 + $i);
             $tmp = tempnam(sys_get_temp_dir(), 'seed').'.jpg';
             file_put_contents($tmp, $this->placeholder($name, $angle.' (live)', 200 - $i * 15));
