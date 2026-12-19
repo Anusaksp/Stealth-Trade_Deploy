@@ -42,6 +42,8 @@ class RegisteredUserController extends Controller
             'email' => $request->email,
             'password' => Hash::make($request->password),
         ]);
+        // ไว้จับบัญชีใหม่หลายบัญชีจาก IP เดียว (Dashboard หลังบ้าน)
+        $user->forceFill(['signup_ip' => $request->ip()])->save();
 
         event(new Registered($user));
 

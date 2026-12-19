@@ -50,6 +50,8 @@ class SellerChallengeController extends Controller
                 'name' => $challenge->item?->name,
                 'missed_challenges' => $challenge->item?->missed_challenges ?? 0,
             ],
+            // สถิติผู้ซื้อ (ตัวเลขเท่านั้น ไม่มีตัวตน) เช่น "challenge 12 ครั้ง · ซื้อ 3 ครั้ง (25%)"
+            'buyerStats' => app(\App\Services\Stats::class)->buyer($challenge->buyer_id),
             'maxMissed' => (int) config('proofstock.challenge.max_missed', Item::MAX_MISSED_CHALLENGES),
             'responseHours' => Challenge::responseHours(),
         ]);

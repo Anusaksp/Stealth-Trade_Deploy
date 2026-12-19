@@ -55,7 +55,7 @@ function ReportRequest({ challenge }) {
 }
 
 /** C1 — ผู้ขายได้รับชาเลนจ์ (ผู้ซื้อเป็น "ผู้ซื้อนิรนาม" เสมอ) */
-export default function Show({ challenge, item, maxMissed, responseHours }) {
+export default function Show({ challenge, item, maxMissed, responseHours, buyerStats = null }) {
     const { flash } = usePage().props;
     const left = useCountdown(challenge.expires_at);
     const pending = challenge.status === 'pending' && left > 0;
@@ -89,6 +89,11 @@ export default function Show({ challenge, item, maxMissed, responseHours }) {
                     <div className="text-sm text-neutral-500 mt-1 flex items-center gap-1.5">
                         <Icon name="person_off" size={16} /> จาก: {challenge.from} · {item.name}
                     </div>
+                    {buyerStats && (
+                        <div className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-white border border-neutral-200 px-3 py-1 text-xs text-neutral-700">
+                            <Icon name="insights" size={14} /> {buyerStats.label}
+                        </div>
+                    )}
                 </div>
 
                 {closed && !pending ? (

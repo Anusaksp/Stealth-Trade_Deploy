@@ -200,7 +200,33 @@ function StandingCard({ standing }) {
     );
 }
 
-export default function Items({ items, counts, myItemCount, sellingOrders, pendingChallenges = [], reviewQueueCount = null, unprovenCount = 0, standing = null }) {
+/** สถิติร้านของตัวเอง (1 ปี) */
+function SellerStatsCard({ stats }) {
+    if (!stats || (stats.proofs_submitted === 0 && stats.challenges === 0)) return null;
+    const cells = [
+        { k: 'proof ส่ง / ผ่าน / ตีกลับ', v: `${stats.proofs_submitted} / ${stats.proofs_approved} / ${stats.proofs_returned}` },
+        { k: 'ความมั่นใจเฉลี่ย', v: stats.avg_confidence !== null ? `${stats.avg_confidence}%` : '–' },
+        { k: 'ตอบ challenge ทันเวลา', v: stats.on_time_percent !== null ? `${stats.on_time_percent}% (${stats.challenges} ครั้ง)` : '–' },
+        { k: 'เวลาตอบเฉลี่ย', v: stats.avg_response_minutes !== null ? `${stats.avg_response_minutes} นาที` : '–' },
+    ];
+
+    return (
+        <div className="bg-white border border-neutral-200 rounded-2xl p-4 mb-3">
+            <div className="text-[11px] font-semibold uppercase tracking-[0.12em] text-neutral-400">สถิติร้านของคุณ · 1 ปี</div>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-2">
+                {cells.map((c) => (
+                    <div key={c.k}>
+                        <div className="text-xs text-neutral-500">{c.k}</div>
+                        <div className="text-sm font-bold text-neutral-900 mt-0.5">{c.v}</div>
+                    </div>
+                ))}
+            </div>
+            {stats.proofs_flagged > 0 && <div className="text-xs text-neutral-500 mt-2">ถูก Flag {stats.proofs_flagged} ครั้ง</div>}
+        </div>
+    );
+}
+
+export default function Items({ items, counts, myItemCount, sellingOrders, pendingChallenges = [], reviewQueueCount = null, unprovenCount = 0, standing = null, sellerStats = null }) {
     const { flash } = usePage().props;
     const list = items?.data ?? [];
     const [tab, setTab] = useState('items');
@@ -230,6 +256,7 @@ export default function Items({ items, counts, myItemCount, sellingOrders, pendi
                 )}
 
                 <StandingCard standing={standing} />
+                <SellerStatsCard stats={sellerStats} />
 
                 {reviewQueueCount !== null && (
                     <Link

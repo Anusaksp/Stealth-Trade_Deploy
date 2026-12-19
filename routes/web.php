@@ -166,6 +166,11 @@ Route::middleware('auth')->group(function () {
     });
 
     // Supervisor (คนเท่านั้น): ยืนยัน/ยกเลิก Flag → strike, ตัดสินชาเลนจ์ที่ไม่ผ่าน
+    // Dashboard หลังบ้าน: Supervisor + Platform Admin
+    Route::get('/backoffice', [\App\Http\Controllers\Backoffice\DashboardController::class, 'index'])
+        ->middleware('role:supervisor,admin')
+        ->name('backoffice.dashboard');
+
     Route::middleware('role:supervisor')->prefix('supervisor')->name('supervisor.')->group(function () {
         Route::get('/', [ModerationController::class, 'index'])->name('index');
         Route::get('/flags/{flag}', [ModerationController::class, 'show'])->name('flags.show');

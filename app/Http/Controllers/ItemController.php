@@ -372,6 +372,7 @@ class ItemController extends Controller
             'myItemCount' => (clone $base)->count(),
             'sellingOrders' => $sellingOrders,
             'pendingChallenges' => $pendingChallenges,
+            'sellerStats' => app(\App\Services\Stats::class)->seller($user->id),
             // สถานะร้าน (strike / ระงับ / แบน) — ผู้ขายเห็นเฉพาะของตัวเอง
             'standing' => [
                 'notice' => $user->standingNotice(),

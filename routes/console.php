@@ -51,3 +51,11 @@ foreach (config('proofstock.verifier.release_times') as $time) {
         ->timezone(config('proofstock.verifier.release_timezone'))
         ->withoutOverlapping();
 }
+
+// ตัวนับ request (TPS) เก็บแค่ 2 วันล่าสุด
+Artisan::command('metrics:prune', function () {
+    $this->info('pruned: '.\Illuminate\Support\Facades\DB::table('request_metrics')
+        ->where('minute', '<', now()->subDays(2))->delete());
+})->purpose('Delete request counters older than 2 days');
+
+Schedule::command('metrics:prune')->daily();

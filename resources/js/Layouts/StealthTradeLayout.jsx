@@ -17,7 +17,7 @@ export default function StealthTradeLayout({ children }) {
     const [lang, setLang] = useState('TH');
     const [menuOpen, setMenuOpen] = useState(false);
 
-    const isMarketplace = ['/market', '/sell', '/items', '/account', '/sellers', '/conversations', '/wallet', '/checkout', '/orders', '/stealth-dashboard', '/challenges', '/seller/', '/admin', '/verifier', '/supervisor'].some((p) => url.startsWith(p));
+    const isMarketplace = ['/market', '/sell', '/items', '/account', '/sellers', '/conversations', '/wallet', '/checkout', '/orders', '/stealth-dashboard', '/challenges', '/seller/', '/admin', '/verifier', '/supervisor', '/backoffice'].some((p) => url.startsWith(p));
 
     return (
         <LangContext.Provider value={{ lang, setLang }}>
@@ -120,6 +120,15 @@ export default function StealthTradeLayout({ children }) {
                                                                     )}
                                                                 </Link>
                                                             )}
+                                                        </>
+                                                    )}
+                                                    {staff && ['supervisor', 'admin'].includes(staff.role) && (
+                                                        <>
+                                                            {!reviewer && <div className="border-t border-neutral-100 my-1.5" />}
+                                                            <Link href={route('backoffice.dashboard')} className="flex items-center gap-2.5 px-4 py-2 text-sm text-neutral-700 hover:bg-neutral-50">
+                                                                <span className="material-symbols-outlined text-[18px]">monitoring</span>
+                                                                <span className="flex-1">Dashboard หลังบ้าน</span>
+                                                            </Link>
                                                         </>
                                                     )}
                                                     <div className="border-t border-neutral-100 my-1.5" />
