@@ -59,3 +59,25 @@ Artisan::command('metrics:prune', function () {
 })->purpose('Delete request counters older than 2 days');
 
 Schedule::command('metrics:prune')->daily();
+
+// เดโม: ล้างฐานข้อมูลและรูปทั้งหมด แล้วลงข้อมูลตัวอย่างใหม่ (ห้ามใช้กับข้อมูลจริง)
+Artisan::command('demo:reset {--force : ข้ามคำถามยืนยัน และอนุญาตบน production}', function () {
+    if (app()->isProduction() && ! $this->option('force')) {
+        $this->error('APP_ENV=production → ต้องใส่ --force ถ้าตั้งใจล้างข้อมูลจริง');
+
+        return 1;
+    }
+    if (! $this->option('force')
+        && ! $this->confirm('ลบข้อมูลทั้งหมดในฐานข้อมูล ['.config('database.default').'] และรูปที่อัปโหลด แล้วลงข้อมูลเดโมใหม่?')) {
+        return 0;
+    }
+
+    foreach (['items', 'proofs'] as $dir) {
+        \Illuminate\Support\Facades\Storage::deleteDirectory($dir);
+    }
+    $this->call('migrate:fresh', ['--force' => true]);
+    $this->call('db:seed', ['--class' => \Database\Seeders\DemoSeeder::class, '--force' => true]);
+    $this->info('พร้อมเดโม · รหัสผ่านทุกบัญชี: password');
+
+    return 0;
+})->purpose('Wipe the database and uploaded photos, then load the demo data');
