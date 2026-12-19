@@ -8,6 +8,7 @@ use App\Models\Item;
 use App\Models\ProofPhoto;
 use App\Models\ProofRequest;
 use App\Services\Codes;
+use App\Services\StockVerifier;
 use App\Support\Angles;
 use App\Support\Anon;
 use Illuminate\Http\RedirectResponse;
@@ -38,12 +39,7 @@ class ProofController extends Controller
                 'proof_confidence' => $item->proof_confidence,
                 'can_start' => $item->canStartProof(),
             ],
-            'latestRequest' => $latest ? [
-                'label' => $latest->label(),
-                'status' => $latest->status,
-                'admin_note' => in_array($latest->status, [ProofRequest::STATUS_NEEDS_MORE, ProofRequest::STATUS_REJECTED], true)
-                    ? $latest->admin_note : null,
-            ] : null,
+            'latestRequest' => $latest ? $this->sellerView($latest) : null,
             'justListed' => $request->session()->get('listed'),
         ]);
     }
@@ -59,7 +55,7 @@ class ProofController extends Controller
         if (! $draft) {
             if (! $item->canStartProof()) {
                 return redirect()->route('items.proof.intro', $item)
-                    ->with('error', 'สินค้านี้ส่งพิสูจน์แล้ว แอดมินตรวจสินค้าละ 1 ครั้ง');
+                    ->with('error', 'สินค้านี้ส่งพิสูจน์แล้ว · รอผล หรือผ่านแล้ว');
             }
 
             $draft = $this->newDraft($item);
@@ -125,13 +121,9 @@ class ProofController extends Controller
 
         return Inertia::render('Proof/Review', [
             'item' => ['id' => $item->id, 'name' => $item->name],
-            'request' => [
-                'label' => $req->label(),
-                'status' => $req->status,
+            'request' => $this->sellerView($req) + [
                 'code' => $req->code,
                 'submitted_at' => $req->submitted_at?->toISOString(),
-                'reviewed_at' => $req->reviewed_at?->toISOString(),
-                'admin_note' => $req->status !== ProofRequest::STATUS_DRAFT ? $req->admin_note : null,
             ],
             'angles' => Angles::describe($req->allowedAngles()),
             'photos' => $this->photoMap($req),
@@ -141,7 +133,27 @@ class ProofController extends Controller
         ]);
     }
 
-    public function submit(Item $item): RedirectResponse
+    /**
+     * สิ่งที่ผู้ขายเห็นของคำขอ — ผลจริงซ่อนไว้จนกว่าจะถึงรอบปล่อยผล
+     * ไม่ส่งคะแนนอัตโนมัติ / ปัจจัย / เหตุผลที่ถูกสุ่มตรวจ (กันลองผิดลองถูกกับระบบ)
+     */
+    private function sellerView(ProofRequest $req): array
+    {
+        $status = $req->sellerStatus();
+        $released = ! in_array($status, ['draft', 'waiting'], true);
+
+        return [
+            'label' => $req->label(),
+            'status' => $status,
+            'released_at' => $released ? ($req->released_at ?? $req->reviewed_at)?->toISOString() : null,
+            'confidence' => $status === ProofRequest::STATUS_APPROVED ? $req->confidence : null,
+            'reason' => $released ? $req->reasonLabel() : null,
+            'admin_note' => $released && $status !== ProofRequest::STATUS_APPROVED ? $req->admin_note : null,
+            'release_times' => config('proofstock.verifier.release_times'),
+        ];
+    }
+
+    public function submit(Item $item, StockVerifier $verifier): RedirectResponse
     {
         $this->authorizeOwner($item);
 
@@ -158,7 +170,10 @@ class ProofController extends Controller
             $item->update(['proof_status' => Item::PROOF_PENDING]);
         });
 
-        return redirect()->route('items.proof.review', $item)->with('success', 'ส่งให้แอดมินตรวจแล้ว');
+        // ระบบตรวจตามกฎ + ให้คะแนน แล้วตัดสินเองหรือส่งให้ Stock Verifier (ผลยังไม่แจ้งทันที)
+        $verifier->onSubmit($draft);
+
+        return redirect()->route('items.proof.review', $item)->with('success', 'ส่งแล้ว ระบบจะแจ้งผลภายใน 1-2 วัน');
     }
 
     /** QR จากคอมพิวเตอร์ → มือถือ: token ใช้ครั้งเดียว อายุ 10 นาที */

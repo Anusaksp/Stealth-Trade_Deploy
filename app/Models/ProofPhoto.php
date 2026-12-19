@@ -7,13 +7,13 @@ use Illuminate\Database\Eloquent\Relations\MorphTo;
 
 class ProofPhoto extends Model
 {
-    protected $fillable = ['photoable_type', 'photoable_id', 'angle', 'path', 'watermark_code', 'captured_at', 'sha256'];
+    protected $fillable = ['photoable_type', 'photoable_id', 'angle', 'path', 'watermark_code', 'captured_at', 'sha256', 'quality'];
 
     protected $hidden = ['path'];
 
     protected function casts(): array
     {
-        return ['captured_at' => 'datetime'];
+        return ['captured_at' => 'datetime', 'quality' => 'float'];
     }
 
     public function photoable(): MorphTo

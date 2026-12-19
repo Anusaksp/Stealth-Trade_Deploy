@@ -8,7 +8,7 @@ import {
 
 const CLOSED = {
     passed: { icon: 'task_alt', title: 'ตอบชาเลนจ์แล้ว', desc: 'ผลส่งให้ผู้ซื้อที่กดคนเดียว' },
-    failed: { icon: 'report', title: 'ระบบตรวจไม่ผ่าน', desc: 'ส่งต่อให้แอดมินดู · ระหว่างนี้ป้ายพิสูจน์ถูกซ่อน' },
+    failed: { icon: 'report', title: 'ระบบตรวจไม่ผ่าน', desc: 'ส่งต่อให้ผู้ตรวจดู · ระหว่างนี้ป้ายพิสูจน์ถูกซ่อน' },
     expired: { icon: 'timer_off', title: 'หมดเวลาแล้ว', desc: 'นับเป็นพลาด 1 ครั้ง' },
     withdrawn: { icon: 'inventory', title: 'ปิดประกาศแล้ว', desc: 'คุณแจ้งว่าสินค้าไม่อยู่แล้ว (ไม่ลดคะแนน)' },
 };

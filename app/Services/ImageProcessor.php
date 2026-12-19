@@ -38,13 +38,15 @@ class ImageProcessor
     /**
      * รูปพิสูจน์/ชาเลนจ์: re-encode + ฝังลายน้ำรหัส + เวลา server
      *
-     * @return array{bytes: string, sha256: string}
+     * @return array{bytes: string, sha256: string, quality: float}
      */
     public function watermark(UploadedFile $file, string $code, Carbon $capturedAt): array
     {
         $img = $this->load($file);
 
         try {
+            // วัดคุณภาพก่อนฝังลายน้ำ (ลายน้ำมีขอบคม จะทำให้ดูเหมือนรูปชัดกว่าจริง)
+            $quality = $this->quality($img);
             $this->drawDiagonalCode($img, $code);
             $this->drawStampBox($img, $code, $capturedAt);
             $bytes = $this->encode($img);
@@ -52,7 +54,58 @@ class ImageProcessor
             imagedestroy($img);
         }
 
-        return ['bytes' => $bytes, 'sha256' => hash('sha256', $bytes)];
+        return ['bytes' => $bytes, 'sha256' => hash('sha256', $bytes), 'quality' => $quality];
+    }
+
+    /**
+     * คุณภาพรูป 0–1 สำหรับปัจจัย "ความคมชัดและแสง" (ข้อ 7) — ตัววัดแบบหยาบ ไม่ใช่ AI จริง
+     * ย่อเหลือกว้าง 320 px แล้ววัด
+     * - ความคม: ค่า |Laplacian| ที่เปอร์เซ็นไทล์ 99 (ความแรงของขอบที่คมที่สุด)
+     *   ใช้ขอบแรงสุดแทนค่าเฉลี่ย เพราะรูปสินค้าพื้นเรียบมีพื้นที่ราบเยอะ ค่าเฉลี่ยจะต่ำทั้งที่รูปชัด
+     *   ≤ 30 = เบลอ (0), ≥ 100 = คม (1)
+     * - แสง: ความสว่างเฉลี่ย 40–210 = เต็ม ลดลงจนเป็น 0 ที่ 10 (มืด) และ 245 (สว่างจ้า)
+     * รวม = 60% ความคม + 40% แสง
+     */
+    public function quality(GdImage $img): float
+    {
+        $w = imagesx($img);
+        $h = imagesy($img);
+        $tw = max(3, min(320, $w));
+        $th = max(3, (int) round($h * $tw / max(1, $w)));
+
+        $small = imagecreatetruecolor($tw, $th);
+        imagecopyresampled($small, $img, 0, 0, 0, 0, $tw, $th, $w, $h);
+
+        $lum = [];
+        $sum = 0.0;
+        for ($y = 0; $y < $th; $y++) {
+            for ($x = 0; $x < $tw; $x++) {
+                $rgb = imagecolorat($small, $x, $y);
+                $l = 0.299 * (($rgb >> 16) & 255) + 0.587 * (($rgb >> 8) & 255) + 0.114 * ($rgb & 255);
+                $lum[$y][$x] = $l;
+                $sum += $l;
+            }
+        }
+        imagedestroy($small);
+
+        $edges = [];
+        for ($y = 1; $y < $th - 1; $y++) {
+            for ($x = 1; $x < $tw - 1; $x++) {
+                $edges[] = abs(4 * $lum[$y][$x] - $lum[$y - 1][$x] - $lum[$y + 1][$x] - $lum[$y][$x - 1] - $lum[$y][$x + 1]);
+            }
+        }
+        sort($edges);
+        $p99 = $edges ? $edges[(int) floor((count($edges) - 1) * 0.99)] : 0;
+
+        $mean = $sum / ($tw * $th);
+        $sharp = max(0.0, min(1.0, ($p99 - 30) / 70));
+        $bright = match (true) {
+            $mean < 40 => max(0.0, ($mean - 10) / 30),
+            $mean > 210 => max(0.0, (245 - $mean) / 35),
+            default => 1.0,
+        };
+
+        return round(0.6 * $sharp + 0.4 * $bright, 3);
     }
 
     /** เวลาแบบไทยสั้น พ.ศ. เช่น 14/12/69 12:34:05 */

@@ -39,18 +39,33 @@ class HandleInertiaRequests extends Middleware
             'systemInbox' => fn () => $request->user()
                 ? \App\Http\Controllers\NotificationController::summary($request->user())
                 : null,
-            // เมนูแอดมินใน header — null สำหรับผู้ใช้ทั่วไป (ไม่บอกว่ามีระบบแอดมิน)
-            'admin' => fn () => $request->user()?->isAdmin()
-                ? [
-                    'queue' => \App\Models\ProofRequest::where('status', \App\Models\ProofRequest::STATUS_SUBMITTED)->count()
-                        + \App\Models\Challenge::where('status', \App\Models\Challenge::STATUS_FAILED)
-                            ->whereHas('item', fn ($q) => $q->whereNotNull('proof_suspended_at'))->count(),
-                ]
+            // เมนูหลังบ้านใน header — null สำหรับผู้ใช้ทั่วไป (ไม่บอกว่ามีระบบหลังบ้าน)
+            'staff' => fn () => $request->user()?->isStaff()
+                ? self::staffMenu($request->user())
                 : null,
             'flash' => [
                 'success' => $request->session()->get('success'),
                 'error' => $request->session()->get('error'),
             ],
+        ];
+    }
+
+    /** @return array{role: string, queue: int, release_pending: int} */
+    public static function staffMenu(\App\Models\User $user): array
+    {
+        $reviews = $user->canReviewProofs();
+
+        return [
+            'role' => $user->roleName(),
+            // งานรอคน: proof ที่ระบบส่งมาให้ตรวจ + ชาเลนจ์ไม่ผ่านที่ป้ายถูกพัก
+            'queue' => $reviews
+                ? \App\Models\ProofRequest::where('status', \App\Models\ProofRequest::STATUS_SUBMITTED)->count()
+                    + \App\Models\Challenge::where('status', \App\Models\Challenge::STATUS_FAILED)
+                        ->whereHas('item', fn ($q) => $q->whereNotNull('proof_suspended_at'))->count()
+                : 0,
+            'release_pending' => $user->isSupervisor()
+                ? \App\Models\ProofRequest::whereIn('status', \App\Models\ProofRequest::RELEASABLE_STATUSES)->whereNull('released_at')->count()
+                : 0,
         ];
     }
 }

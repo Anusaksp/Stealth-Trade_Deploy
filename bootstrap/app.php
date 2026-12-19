@@ -19,7 +19,7 @@ return Application::configure(basePath: dirname(__DIR__))
 
         $middleware->alias([
             'mobile' => \App\Http\Middleware\EnsureMobileDevice::class,
-            'admin' => \App\Http\Middleware\EnsureAdmin::class,
+            'role' => \App\Http\Middleware\EnsureRole::class,
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {

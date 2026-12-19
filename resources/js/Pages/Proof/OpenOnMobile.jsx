@@ -71,12 +71,12 @@ export default function OpenOnMobile({ mode, itemName, qrUrl, expiresInMinutes, 
     }, [status.done, status.redirect]);
 
     if (status.done) {
-        const title = isChallenge ? 'ตอบชาเลนจ์เสร็จสิ้น' : status.submitted ? 'ส่งให้แอดมินตรวจแล้ว' : 'ถ่ายรูปครบแล้ว';
+        const title = isChallenge ? 'ตอบชาเลนจ์เสร็จสิ้น' : status.submitted ? 'ส่งตรวจแล้ว' : 'ถ่ายรูปครบแล้ว';
         const sub = isChallenge
             ? 'ส่งคำตอบจากมือถือแล้ว · ผลแจ้งผู้ซื้อที่กดคนเดียว'
             : status.submitted
-              ? 'ส่งจากมือถือแล้ว · รอแอดมินตรวจ'
-              : 'ตรวจรูปและกดส่งให้แอดมินต่อได้เลย';
+              ? 'ส่งจากมือถือแล้ว · แจ้งผลภายใน 1-2 วัน'
+              : 'ตรวจรูปและกดส่งตรวจต่อได้เลย';
         return (
             <StealthTradeLayout>
                 <Head title={title} />

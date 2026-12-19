@@ -146,15 +146,15 @@ class SystemInboxTest extends TestCase
         $this->actingAs($seller)->post(route('seller.challenges.submit', $challenge));
     }
 
-    public function test_admin_menu_is_shared_only_with_admins(): void
+    public function test_staff_menu_is_shared_only_with_back_office_roles(): void
     {
-        $admin = User::factory()->create();
-        $admin->forceFill(['is_admin' => true])->save();
+        $verifier = User::factory()->create();
+        $verifier->forceFill(['role' => 'verifier'])->save();
 
-        $this->actingAs($admin)->get('/market')
-            ->assertInertia(fn (Assert $page) => $page->where('admin.queue', 0));
+        $this->actingAs($verifier)->get('/market')
+            ->assertInertia(fn (Assert $page) => $page->where('staff.queue', 0)->where('staff.role', 'verifier'));
 
         $this->actingAs(User::factory()->create())->get('/market')
-            ->assertInertia(fn (Assert $page) => $page->where('admin', null));
+            ->assertInertia(fn (Assert $page) => $page->where('staff', null));
     }
 }

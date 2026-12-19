@@ -26,6 +26,15 @@ trait ProofStockHelpers
         return $user;
     }
 
+    /** ผู้ใช้หลังบ้าน: verifier | supervisor | admin */
+    protected function staff(string $role): User
+    {
+        $user = User::factory()->create();
+        $user->forceFill(['role' => $role])->save();
+
+        return $user;
+    }
+
     protected function itemFor(User $seller, string $proof = Item::PROOF_UNPROVEN, array $attrs = []): Item
     {
         $type = ItemType::firstOrCreate(['slug' => 'electronics'], ['name' => 'อิเล็กทรอนิกส์']);
@@ -124,6 +133,7 @@ trait ProofStockHelpers
             'status' => ProofRequest::STATUS_APPROVED,
             'confidence' => 80,
             'reviewed_at' => now()->subDay(),
+            'released_at' => now()->subDay(),
         ]);
 
         return $item;

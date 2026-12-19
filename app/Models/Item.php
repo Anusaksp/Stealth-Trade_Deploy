@@ -26,10 +26,15 @@ class Item extends Model
     public const PROOF_NEEDS_MORE = 'needs_more';
     public const PROOF_REJECTED = 'rejected';
     public const PROOF_REVOKED = 'revoked';
+    /** Stock Verifier ตีกลับ — ถ่ายใหม่ได้ ไม่นับเป็นโทษ */
+    public const PROOF_RETURNED = 'returned';
+    /** ถูก Flag — รอ Supervisor ตัดสิน เริ่ม proof ใหม่ไม่ได้ */
+    public const PROOF_FLAGGED = 'flagged';
 
-    /** สถานะที่ผู้ขายเริ่มคำขอพิสูจน์ใหม่ได้ (แอดมินตรวจครั้งเดียว — proofed/pending ห้าม) */
+    /** สถานะที่ผู้ขายเริ่มคำขอพิสูจน์ใหม่ได้ (ผ่านแล้วตรวจครั้งเดียว — proofed/pending/flagged ห้าม) */
     public const PROOF_STARTABLE = [
         self::PROOF_UNPROVEN, self::PROOF_NEEDS_MORE, self::PROOF_REJECTED, self::PROOF_REVOKED,
+        self::PROOF_RETURNED,
     ];
 
     /** มุมรูปตอนลงขาย */

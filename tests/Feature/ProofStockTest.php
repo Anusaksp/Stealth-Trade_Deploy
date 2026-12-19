@@ -251,7 +251,7 @@ class ProofStockTest extends TestCase
         $this->actingAs($seller)->upload($token, 'defect_serial')->assertCreated();
     }
 
-    public function test_full_proof_flow_watermarks_and_admin_approves_once(): void
+    public function test_full_proof_flow_watermarks_and_verifier_approves_once(): void
     {
         $seller = $this->seller();
         $item = $this->itemFor($seller);
@@ -275,6 +275,7 @@ class ProofStockTest extends TestCase
         $bytes = Storage::get($photo->path);
         $this->assertSame($photo->sha256, hash('sha256', $bytes));
         $this->assertSame($req->code, $photo->watermark_code);
+        $this->assertNotNull($photo->quality);
 
         // รูปพิสูจน์ไม่หลุดผ่าน /images สาธารณะ
         $this->get('/images/'.$photo->path)->assertNotFound();
@@ -282,30 +283,50 @@ class ProofStockTest extends TestCase
         $this->actingAs(User::factory()->create())->get(route('proof-photos.show', $photo))->assertForbidden();
         $this->actingAs($seller)->get(route('proof-photos.show', $photo))->assertOk();
 
-        $this->actingAs($seller)->post(route('items.proof.submit', $item))->assertRedirect(route('items.proof.review', $item));
+        $this->actingAs($seller)->post(route('items.proof.submit', $item))
+            ->assertRedirect(route('items.proof.review', $item))
+            ->assertSessionHas('success', 'ส่งแล้ว ระบบจะแจ้งผลภายใน 1-2 วัน');
         $this->assertSame(Item::PROOF_PENDING, $item->fresh()->proof_status);
 
-        // ไม่ใช่แอดมิน → 403
-        $this->actingAs($seller)->get(route('admin.proofs.index'))->assertForbidden();
+        // รูปทดสอบเป็นภาพดำล้วน → คุณภาพ 0 → คะแนน 20+20+0+12+5 = 57 < 60 → ส่งให้คนตรวจ
+        $req->refresh();
+        $this->assertSame(ProofRequest::STATUS_SUBMITTED, $req->status);
+        $this->assertSame(ProofRequest::REVIEW_LOW_SCORE, $req->review_reason);
+        $this->assertSame(57, $req->auto_score);
 
-        $admin = User::factory()->create();
-        $admin->forceFill(['is_admin' => true])->save();
+        // ผู้ใช้ทั่วไป / Platform Admin → 403
+        $this->actingAs($seller)->get(route('verifier.proofs.index'))->assertForbidden();
+        $this->actingAs($this->staff('admin'))->get(route('verifier.proofs.index'))->assertForbidden();
 
-        $this->actingAs($admin)->get(route('admin.proofs.show', $req))
+        $verifier = $this->staff('verifier');
+        $this->actingAs($verifier)->get(route('proof-photos.show', $photo))->assertOk();
+
+        $this->actingAs($verifier)->get(route('verifier.proofs.show', $req))
             ->assertInertia(fn (Assert $page) => $page
-                ->component('Admin/Proofs/Show')
+                ->component('Verifier/Proofs/Show')
                 ->where('sellerCode', fn ($code) => str_starts_with($code, '#S-'))
-                ->where('watermark.matched', 4));
-        $adminJson = $this->pageJson($this->actingAs($admin)->get(route('admin.proofs.show', $req)));
-        $this->assertStringNotContainsString($seller->email, $adminJson);
-        $this->assertStringNotContainsString($seller->name, $adminJson);
+                ->where('watermark.matched', 4)
+                ->where('assessment.factors.photos', 20)
+                ->where('assessment.factors.watermark', 20));
+        $verifierJson = $this->pageJson($this->actingAs($verifier)->get(route('verifier.proofs.show', $req)));
+        $this->assertStringNotContainsString($seller->email, $verifierJson);
+        $this->assertStringNotContainsString($seller->name, $verifierJson);
 
-        $this->actingAs($admin)->post(route('admin.proofs.decide', $req), ['decision' => 'approve', 'confidence' => 4])
-            ->assertRedirect(route('admin.proofs.index'));
+        $this->actingAs($verifier)->post(route('verifier.proofs.decide', $req), ['decision' => 'approve', 'listing_match' => 'match'])
+            ->assertRedirect(route('verifier.proofs.index'));
 
+        // ตัดสินแล้วแต่ยังไม่ปล่อยผล → ผู้ขายยังเห็นว่ารอ
+        $this->assertSame(Item::PROOF_PENDING, $item->fresh()->proof_status);
+        $this->actingAs($seller)->get(route('items.proof.review', $item))
+            ->assertInertia(fn (Assert $page) => $page->where('request.status', 'waiting')->where('request.confidence', null));
+
+        $this->artisan('proofs:release')->assertSuccessful();
+
+        $req->refresh();
         $item->refresh();
         $this->assertSame(Item::PROOF_PROOFED, $item->proof_status);
-        $this->assertSame(80, $item->proof_confidence);
+        $this->assertSame($req->confidence, $item->proof_confidence);
+        $this->assertNotNull($req->released_at);
 
         // ตรวจครั้งเดียว: เริ่มคำขอใหม่ไม่ได้
         $this->actingAs($seller)->post(route('items.proof.start', $item), ['confirm' => '1'])
@@ -313,7 +334,7 @@ class ProofStockTest extends TestCase
         $this->assertSame(1, ProofRequest::count());
     }
 
-    public function test_reject_requires_reason(): void
+    public function test_return_requires_reason_code_and_lets_seller_retry(): void
     {
         $seller = $this->seller();
         $item = $this->itemFor($seller, Item::PROOF_PENDING);
@@ -322,15 +343,25 @@ class ProofStockTest extends TestCase
             'code_issued_at' => now(), 'code_expires_at' => now()->addMinutes(15),
             'status' => ProofRequest::STATUS_SUBMITTED, 'submitted_at' => now(),
         ]);
-        $admin = User::factory()->create();
-        $admin->forceFill(['is_admin' => true])->save();
+        $verifier = $this->staff('verifier');
 
-        $this->actingAs($admin)->post(route('admin.proofs.decide', $req), ['decision' => 'reject'])
-            ->assertSessionHasErrors('note');
-        $this->actingAs($admin)->post(route('admin.proofs.decide', $req), ['decision' => 'reject', 'note' => 'ไม่ใช่ของชิ้นเดียวกัน'])
+        $this->actingAs($verifier)->post(route('verifier.proofs.decide', $req), ['decision' => 'return'])
+            ->assertSessionHasErrors('reason_code');
+        // รหัส Flag ใช้กับการตีกลับไม่ได้
+        $this->actingAs($verifier)->post(route('verifier.proofs.decide', $req), ['decision' => 'return', 'reason_code' => 'F1'])
+            ->assertSessionHasErrors('reason_code');
+        $this->actingAs($verifier)->post(route('verifier.proofs.decide', $req), ['decision' => 'return', 'reason_code' => 'R2'])
             ->assertSessionDoesntHaveErrors();
 
-        $this->assertSame(Item::PROOF_REJECTED, $item->fresh()->proof_status);
+        $this->artisan('proofs:release');
+
+        $item->refresh();
+        $this->assertSame(Item::PROOF_RETURNED, $item->proof_status);
+        $this->assertTrue($item->canStartProof());
+        $this->actingAs($seller)->get(route('items.proof.intro', $item))
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('latestRequest.status', 'returned')
+                ->where('latestRequest.reason', 'R2 รูปเบลอหรือมืด'));
     }
 
     public function test_item_page_props_do_not_leak_seller_private_data(): void

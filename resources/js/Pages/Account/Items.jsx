@@ -182,7 +182,7 @@ function SellingOrderRow({ order }) {
     );
 }
 
-export default function Items({ items, counts, myItemCount, sellingOrders, pendingChallenges = [], adminQueueCount = null, unprovenCount = 0 }) {
+export default function Items({ items, counts, myItemCount, sellingOrders, pendingChallenges = [], reviewQueueCount = null, unprovenCount = 0 }) {
     const list = items?.data ?? [];
     const [tab, setTab] = useState('items');
     const [filter, setFilter] = useState('all');
@@ -204,14 +204,14 @@ export default function Items({ items, counts, myItemCount, sellingOrders, pendi
             <div className="mx-auto w-full max-w-6xl px-4 py-6">
                 <MarketHeader active="mine" myItemCount={myItemCount} />
 
-                {adminQueueCount !== null && (
+                {reviewQueueCount !== null && (
                     <Link
-                        href={route('admin.proofs.index')}
+                        href={route('verifier.proofs.index')}
                         className="flex items-center gap-3 bg-white border border-neutral-200 rounded-2xl p-3.5 mb-3 hover:border-neutral-400"
                     >
                         <Icon name="admin_panel_settings" size={22} />
-                        <span className="text-sm font-semibold text-neutral-900 flex-1">คิวตรวจพิสูจน์ (แอดมิน)</span>
-                        <span className="font-mono text-sm font-bold">{adminQueueCount}</span>
+                        <span className="text-sm font-semibold text-neutral-900 flex-1">คิวตรวจ proof (Stock Verifier)</span>
+                        <span className="font-mono text-sm font-bold">{reviewQueueCount}</span>
                         <Icon name="chevron_right" size={20} className="text-neutral-400" />
                     </Link>
                 )}

@@ -71,6 +71,7 @@ class CaptureController extends Controller
             'watermark_code' => $target->captureCode(),
             'captured_at' => $capturedAt,
             'sha256' => $result['sha256'],
+            'quality' => $result['quality'],
         ]);
 
         return response()->json([

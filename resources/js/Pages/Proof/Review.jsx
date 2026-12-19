@@ -6,18 +6,29 @@ import {
     SecondaryButton, thaiDate, thaiTime,
 } from '@/Components/Proof/ui';
 
+const RESULT = {
+    approved: 'ผ่าน · ได้ป้าย "พิสูจน์แล้ว"',
+    returned: 'ถูกตีกลับ · ถ่ายใหม่ได้ ไม่นับเป็นโทษ',
+    flagged: 'ส่งให้ Supervisor ตรวจสอบเพิ่ม',
+    needs_more: 'ขอให้ถ่ายสดเพิ่ม',
+    rejected: 'ไม่ผ่าน',
+};
+
 function Timeline({ request }) {
-    const reviewed = ['approved', 'needs_more', 'rejected'].includes(request.status);
-    const result = {
-        approved: 'ผ่าน · ได้ป้าย "พิสูจน์แล้ว"',
-        needs_more: 'แอดมินขอให้ถ่ายสดเพิ่ม',
-        rejected: 'ไม่อนุมัติ',
-    }[request.status];
+    const released = !['draft', 'waiting'].includes(request.status);
+    const result = RESULT[request.status];
+    const rounds = (request.release_times || []).join(' และ ');
 
     const steps = [
         { title: 'ส่งคำขอแล้ว', sub: request.submitted_at ? `${thaiDate(request.submitted_at)} ${thaiTime(request.submitted_at)}` : '', done: true },
-        { title: 'แอดมินตรวจ (ครั้งเดียว)', sub: 'ภายใน 24 ชม.', done: reviewed, active: !reviewed },
-        { title: 'ผล', sub: reviewed ? result : 'แจ้งในแอปเมื่อตรวจเสร็จ', done: reviewed },
+        { title: 'Stock Verifier ตรวจ', sub: 'ระบบตรวจทุกชิ้น และมีคนสุ่มตรวจ', done: released, active: !released },
+        {
+            title: 'แจ้งผล',
+            sub: released
+                ? `${result}${request.confidence ? ` · ความมั่นใจ ${request.confidence}%` : ''}`
+                : `ภายใน 1-2 วัน · ปล่อยผลวันละ 2 รอบ${rounds ? ` (${rounds} น.)` : ''}`,
+            done: released,
+        },
     ];
 
     return (
@@ -43,10 +54,11 @@ function Timeline({ request }) {
                     </li>
                 ))}
             </ol>
-            {request.admin_note && (
+            {(request.reason || request.admin_note) && (
                 <GrayBox icon="chat" className="mt-1">
-                    <div className="font-semibold text-neutral-900">หมายเหตุจากแอดมิน</div>
-                    <div className="mt-0.5 whitespace-pre-line">{request.admin_note}</div>
+                    <div className="font-semibold text-neutral-900">จาก Stock Verifier</div>
+                    {request.reason && <div className="mt-0.5">เหตุผล: {request.reason}</div>}
+                    {request.admin_note && <div className="mt-0.5 whitespace-pre-line">{request.admin_note}</div>}
                 </GrayBox>
             )}
         </Card>
@@ -79,7 +91,7 @@ export default function Review({ item, request, angles, photos, checks, complete
                 <div>
                     <Mono className="text-neutral-500">PROOF STOCK · {isDraft ? 'ตรวจก่อนส่ง' : 'สถานะคำขอ'}</Mono>
                     <h1 className="text-[26px] font-bold text-neutral-900 mt-1 leading-tight">
-                        {isDraft ? (complete ? 'พร้อมส่งให้แอดมิน' : 'ยังถ่ายไม่ครบ') : 'ส่งให้แอดมินแล้ว'}
+                        {isDraft ? (complete ? 'พร้อมส่งตรวจ' : 'ยังถ่ายไม่ครบ') : request.status === 'waiting' ? 'ส่งแล้ว ระบบจะแจ้งผลภายใน 1-2 วัน' : 'ผลการตรวจ'}
                     </h1>
                 </div>
 
@@ -145,13 +157,13 @@ export default function Review({ item, request, angles, photos, checks, complete
                 </Card>
 
                 <GrayBox icon="visibility_off">
-                    แอดมินจะเห็นคุณเป็น <span className="font-semibold text-neutral-900">"ผู้ขาย {sellerCode}"</span> เท่านั้น ไม่เห็นชื่อ เบอร์ หรือที่อยู่
+                    ผู้ตรวจจะเห็นคุณเป็น <span className="font-semibold text-neutral-900">"ผู้ขาย {sellerCode}"</span> เท่านั้น ไม่เห็นชื่อ เบอร์ หรือที่อยู่
                 </GrayBox>
 
                 {isDraft ? (
                     <div className="space-y-3">
                         <PrimaryButton onClick={submit} disabled={!complete || sending} className="w-full">
-                            <Icon name="send" size={20} /> ส่งให้แอดมินตรวจ
+                            <Icon name="send" size={20} /> ส่งตรวจ
                         </PrimaryButton>
                         {!complete && (
                             <SecondaryButton href={route('items.proof.capture', item.id)} className="w-full">

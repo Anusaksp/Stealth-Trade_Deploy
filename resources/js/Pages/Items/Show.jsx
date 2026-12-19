@@ -37,7 +37,7 @@ function ProofCard({ proof }) {
                     <Mono className="text-white/60">PROOF OF STOCK · {thaiDate(proof.proofed_at)}</Mono>
                     <Icon name="verified_user" size={22} fill />
                 </div>
-                <div className="text-lg font-bold mt-2">แอดมินรับรองว่ามีของจริง</div>
+                <div className="text-lg font-bold mt-2">Stock Verifier ยืนยันว่ามีของจริง</div>
                 <div className="flex items-center gap-3 mt-3">
                     <ConfidenceBar value={proof.confidence} dark className="flex-1" />
                     <span className="font-mono text-sm font-bold">{proof.confidence}%</span>
@@ -51,9 +51,9 @@ function ProofCard({ proof }) {
             <div className="bg-[#efefef] rounded-3xl p-5">
                 <div className="flex items-center gap-2 text-neutral-900">
                     <Icon name="schedule" size={20} />
-                    <span className="font-semibold">อยู่ระหว่างแอดมินตรวจ</span>
+                    <span className="font-semibold">อยู่ระหว่างตรวจ proof</span>
                 </div>
-                <div className="text-xs text-neutral-500 mt-1">ความมั่นใจจะแสดงหลังแอดมินตรวจเสร็จ</div>
+                <div className="text-xs text-neutral-500 mt-1">ความมั่นใจจะแสดงหลังตรวจเสร็จ</div>
             </div>
         );
     }

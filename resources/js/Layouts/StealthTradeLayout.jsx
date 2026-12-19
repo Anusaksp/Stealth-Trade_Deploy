@@ -11,12 +11,13 @@ export const LangContext = createContext();
 export const useLang = () => useContext(LangContext);
 
 export default function StealthTradeLayout({ children }) {
-    const { auth, admin } = usePage().props;
+    const { auth, staff } = usePage().props;
+    const reviewer = staff && ['verifier', 'supervisor'].includes(staff.role);
     const { url } = usePage();
     const [lang, setLang] = useState('TH');
     const [menuOpen, setMenuOpen] = useState(false);
 
-    const isMarketplace = ['/market', '/sell', '/items', '/account', '/sellers', '/conversations', '/wallet', '/checkout', '/orders', '/stealth-dashboard', '/challenges', '/seller/', '/admin'].some((p) => url.startsWith(p));
+    const isMarketplace = ['/market', '/sell', '/items', '/account', '/sellers', '/conversations', '/wallet', '/checkout', '/orders', '/stealth-dashboard', '/challenges', '/seller/', '/admin', '/verifier'].some((p) => url.startsWith(p));
 
     return (
         <LangContext.Provider value={{ lang, setLang }}>
@@ -70,8 +71,8 @@ export default function StealthTradeLayout({ children }) {
                                                 <span className="material-symbols-outlined text-[20px]">person</span>
                                             )}
                                         </button>
-                                        {/* แอดมิน: มีงานรอตรวจ → จุดบนรูปโปรไฟล์ */}
-                                        {admin?.queue > 0 && (
+                                        {/* ผู้ตรวจ: มีงานรอตรวจ → จุดบนรูปโปรไฟล์ */}
+                                        {staff?.queue > 0 && (
                                             <span className="pointer-events-none absolute -top-0.5 -right-0.5 w-3 h-3 rounded-full bg-neutral-900 ring-2 ring-white" />
                                         )}
 
@@ -94,15 +95,17 @@ export default function StealthTradeLayout({ children }) {
                                                     <Link href={route('account.addresses')} className="flex items-center gap-2.5 px-4 py-2 text-sm text-neutral-700 hover:bg-neutral-50">
                                                         <span className="material-symbols-outlined text-[18px]">location_on</span> ที่อยู่จัดส่ง
                                                     </Link>
-                                                    {admin && (
+                                                    {reviewer && (
                                                         <>
                                                             <div className="border-t border-neutral-100 my-1.5" />
-                                                            <Link href={route('admin.proofs.index')} className="flex items-center gap-2.5 px-4 py-2 text-sm text-neutral-700 hover:bg-neutral-50">
-                                                                <span className="material-symbols-outlined text-[18px]">admin_panel_settings</span>
-                                                                <span className="flex-1">ตรวจพิสูจน์ (แอดมิน)</span>
-                                                                {admin.queue > 0 && (
+                                                            <Link href={route('verifier.proofs.index')} className="flex items-center gap-2.5 px-4 py-2 text-sm text-neutral-700 hover:bg-neutral-50">
+                                                                <span className="material-symbols-outlined text-[18px]">fact_check</span>
+                                                                <span className="flex-1">
+                                                                    ตรวจ proof ({staff.role === 'supervisor' ? 'Supervisor' : 'Stock Verifier'})
+                                                                </span>
+                                                                {staff.queue > 0 && (
                                                                     <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-neutral-900 text-white text-[11px] font-bold leading-5 text-center">
-                                                                        {admin.queue}
+                                                                        {staff.queue}
                                                                     </span>
                                                                 )}
                                                             </Link>

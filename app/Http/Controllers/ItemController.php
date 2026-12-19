@@ -322,7 +322,7 @@ class ItemController extends Controller
             'myItemCount' => (clone $base)->count(),
             'sellingOrders' => $sellingOrders,
             'pendingChallenges' => $pendingChallenges,
-            'adminQueueCount' => $user->isAdmin()
+            'reviewQueueCount' => $user->canReviewProofs()
                 ? ProofRequest::where('status', ProofRequest::STATUS_SUBMITTED)->count()
                 : null,
             'unprovenCount' => (clone $base)

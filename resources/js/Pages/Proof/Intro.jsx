@@ -14,15 +14,17 @@ const BENEFITS = [
 const STEPS = [
     { title: 'เปิดบนมือถือ', desc: 'ฟังก์ชันพิสูจน์ใช้กล้องมือถือเท่านั้น' },
     { title: 'ถ่ายสด 4 มุม', desc: 'มีลายน้ำรหัสยืนยันในทุกรูป ไม่ต้องใช้กระดาษ' },
-    { title: 'แอดมินตรวจ 1 รอบ', desc: 'ภายใน 24 ชม. ผ่านแล้วได้ป้ายถาวร' },
+    { title: 'ระบบตรวจ แจ้งผลภายใน 1-2 วัน', desc: 'ผ่านแล้วได้ป้ายถาวร พร้อม % ความมั่นใจ' },
 ];
 
 const REQUEST_STATUS = {
     draft: 'กำลังถ่าย (ยังไม่ส่ง)',
-    submitted: 'ส่งแล้ว · รอแอดมินตรวจ',
-    approved: 'อนุมัติแล้ว',
-    needs_more: 'แอดมินขอให้ถ่ายเพิ่ม',
-    rejected: 'ไม่อนุมัติ',
+    waiting: 'ส่งแล้ว · รอผลภายใน 1-2 วัน',
+    approved: 'ผ่านแล้ว',
+    returned: 'ถูกตีกลับ · ถ่ายใหม่ได้',
+    flagged: 'ส่งให้ Supervisor ตรวจสอบเพิ่ม',
+    needs_more: 'ขอให้ถ่ายเพิ่ม',
+    rejected: 'ไม่ผ่าน',
 };
 
 export default function Intro({ item, latestRequest, justListed }) {
@@ -35,6 +37,7 @@ export default function Intro({ item, latestRequest, justListed }) {
     };
 
     const pending = item.proof_status === 'pending';
+    const flagged = item.proof_status === 'flagged';
     const proofed = item.proof_status === 'proofed';
 
     return (
@@ -55,12 +58,16 @@ export default function Intro({ item, latestRequest, justListed }) {
                     </div>
                 </div>
 
-                {latestRequest && latestRequest.admin_note && (
+                {latestRequest && (latestRequest.reason || latestRequest.admin_note) && (
                     <GrayBox icon="chat">
                         <div className="font-semibold text-neutral-900">
                             #{latestRequest.label} · {REQUEST_STATUS[latestRequest.status]}
                         </div>
-                        <div className="mt-0.5 whitespace-pre-line">{latestRequest.admin_note}</div>
+                        {latestRequest.reason && <div className="mt-0.5">เหตุผล: {latestRequest.reason}</div>}
+                        {latestRequest.admin_note && <div className="mt-0.5 whitespace-pre-line">{latestRequest.admin_note}</div>}
+                        {latestRequest.status === 'returned' && (
+                            <div className="mt-1 text-xs">การตีกลับไม่นับเป็นโทษ ถ่ายใหม่ได้เลย</div>
+                        )}
                     </GrayBox>
                 )}
 
@@ -78,9 +85,17 @@ export default function Intro({ item, latestRequest, justListed }) {
                         <div className="w-14 h-14 rounded-full bg-[#ececec] text-neutral-900 flex items-center justify-center mx-auto">
                             <Icon name="schedule" size={28} />
                         </div>
-                        <h1 className="text-xl font-bold text-neutral-900 mt-4">รอแอดมินตรวจ</h1>
-                        <p className="text-sm text-neutral-500 mt-1">แอดมินตรวจครั้งเดียว ภายใน 24 ชม.</p>
+                        <h1 className="text-xl font-bold text-neutral-900 mt-4">ส่งแล้ว รอผล</h1>
+                        <p className="text-sm text-neutral-500 mt-1">ระบบจะแจ้งผลภายใน 1-2 วัน</p>
                         <PrimaryButton href={route('items.proof.review', item.id)} className="w-full mt-5">ดูสถานะคำขอ</PrimaryButton>
+                    </Card>
+                ) : flagged ? (
+                    <Card className="p-6 text-center">
+                        <div className="w-14 h-14 rounded-full bg-[#ececec] text-neutral-900 flex items-center justify-center mx-auto">
+                            <Icon name="flag" size={28} />
+                        </div>
+                        <h1 className="text-xl font-bold text-neutral-900 mt-4">ส่งให้ Supervisor ตรวจสอบเพิ่ม</h1>
+                        <p className="text-sm text-neutral-500 mt-1">ระหว่างนี้ยังเริ่มพิสูจน์ใหม่ไม่ได้ · ระบบจะแจ้งผลในกล่องข้อความ</p>
                     </Card>
                 ) : (
                     <>
@@ -91,7 +106,7 @@ export default function Intro({ item, latestRequest, justListed }) {
                             <Mono className="text-neutral-500 mt-5">ขั้นต่อไป · แนะนำ</Mono>
                             <h1 className="text-[24px] font-bold text-neutral-900 mt-1 leading-tight">พิสูจน์ว่าคุณมีของจริง</h1>
                             <p className="text-sm text-neutral-600 mt-2 leading-relaxed">
-                                ตอนนี้สินค้าขึ้นป้าย "ยังไม่พิสูจน์" แอดมินจะตรวจหลักฐานให้ 1 รอบ ผ่านแล้วได้ป้าย "พิสูจน์แล้ว" ถาวร
+                                ตอนนี้สินค้าขึ้นป้าย "ยังไม่พิสูจน์" ส่งรูปถ่ายสดให้ระบบตรวจ ผ่านแล้วได้ป้าย "พิสูจน์แล้ว" ถาวร พร้อม % ความมั่นใจ
                             </p>
                             <div className="mt-4 space-y-2.5">
                                 {BENEFITS.map((b) => (
