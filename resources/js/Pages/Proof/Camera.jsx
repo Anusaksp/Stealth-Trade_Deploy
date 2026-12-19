@@ -16,6 +16,26 @@ function isTouchDevice() {
     return typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches;
 }
 
+/**
+ * ย่อรูปก่อนอัปโหลด: ด้านยาวไม่เกิน maxSide px และไฟล์ไม่เกิน maxKb (ลดคุณภาพ JPEG ทีละขั้น)
+ * server ยังฝังลายน้ำและ re-encode ซ้ำ
+ */
+async function encodeResized(video, canvas, { max_side: maxSide = 1600, max_kb: maxKb = 1024 } = {}) {
+    const w = video.videoWidth;
+    const h = video.videoHeight;
+    const scale = Math.min(1, maxSide / Math.max(w, h));
+    canvas.width = Math.round(w * scale);
+    canvas.height = Math.round(h * scale);
+    canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
+
+    let blob = null;
+    for (const q of [0.9, 0.82, 0.74, 0.66, 0.58, 0.5]) {
+        blob = await new Promise((r) => canvas.toBlob(r, 'image/jpeg', q));
+        if (blob && blob.size <= maxKb * 1024) break;
+    }
+    return blob;
+}
+
 function initialAngle(angles, photos) {
     const q = new URLSearchParams(window.location.search).get('angle');
     if (q && angles.some((a) => a.key === q)) return q;
@@ -24,7 +44,7 @@ function initialAngle(angles, photos) {
 
 export default function Camera({
     mode, heading, itemName, code, deadline, deadlineLabel, uploadUrl, angles, photos: initialPhotos,
-    doneUrl, submitUrl, closeUrl, renewUrl, requirements,
+    doneUrl, submitUrl, closeUrl, renewUrl, requirements, requestText, resize,
 }) {
     const videoRef = useRef(null);
     const canvasRef = useRef(null);
@@ -49,7 +69,10 @@ export default function Camera({
     const idx = angles.findIndex((a) => a.key === angle);
     const current = angles[idx] ?? angles[0];
     const doneCount = angles.filter((a) => photos[a.key]).length;
-    const allDone = doneCount === angles.length;
+    // มุมบังคับครบ → ส่งได้ · มุมที่ไม่บังคับเลือกถ่ายเพิ่มได้ (proof 2–6 รูป)
+    const required = angles.filter((a) => a.required !== false);
+    const allDone = required.every((a) => photos[a.key]);
+    const hasOptional = required.length < angles.length;
     const lastPhoto = useMemo(() => {
         const list = Object.values(photos);
         return list.sort((a, b) => new Date(b.captured_at) - new Date(a.captured_at))[0];
@@ -138,10 +161,7 @@ export default function Camera({
         setFlashFx(true);
         setTimeout(() => setFlashFx(false), 120);
 
-        canvas.width = video.videoWidth;
-        canvas.height = video.videoHeight;
-        canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
-        const blob = await new Promise((r) => canvas.toBlob(r, 'image/jpeg', 0.9));
+        const blob = await encodeResized(video, canvas, resize);
 
         const form = new FormData();
         form.append('photo', blob, `${angle}.jpg`);
@@ -152,7 +172,8 @@ export default function Camera({
             const { data } = await axios.post(uploadUrl, form, { headers: CLIENT_HEADER });
             const next = { ...photos, [angle]: data.photo };
             setPhotos(next);
-            const nextAngle = angles.find((a) => !next[a.key]);
+            // ไปมุมบังคับที่ยังไม่ถ่ายก่อน แล้วค่อยมุมเสริม
+            const nextAngle = required.find((a) => !next[a.key]) ?? angles.find((a) => !next[a.key]);
             if (nextAngle) setAngle(nextAngle.key);
         } catch (e) {
             const status = e?.response?.status;
@@ -206,9 +227,12 @@ export default function Camera({
                 </Link>
                 <div className="text-center min-w-0 px-2">
                     <div className="font-mono text-[11px] font-semibold tracking-[0.18em] text-white/70">
-                        {heading} · มุม {idx + 1}/{angles.length}
+                        {heading} · {hasOptional ? `ถ่ายแล้ว ${doneCount}/${angles.length}` : `มุม ${idx + 1}/${angles.length}`}
                     </div>
-                    <div className="text-[15px] font-semibold truncate">{current.label}</div>
+                    <div className="text-[15px] font-semibold truncate">
+                        {current.label}
+                        {current.required === false && <span className="text-white/60 font-normal"> · ไม่บังคับ</span>}
+                    </div>
                 </div>
                 <button
                     type="button"
@@ -294,7 +318,7 @@ export default function Camera({
                         <Icon name="timer_off" size={36} />
                         <div className="text-base font-semibold">{mode === 'proof' ? 'รหัสหมดอายุแล้ว' : 'หมดเวลาตอบชาเลนจ์'}</div>
                         <div className="text-sm text-white/60">
-                            {mode === 'proof' ? 'รับรหัสใหม่แล้วถ่ายใหม่ทั้ง 4 มุม' : 'ชาเลนจ์นี้หมดอายุแล้ว'}
+                            {mode === 'proof' ? 'รับรหัสใหม่แล้วถ่ายใหม่ทุกรูป' : 'ชาเลนจ์นี้หมดอายุแล้ว'}
                         </div>
                         <Link
                             href={mode === 'proof' ? renewUrl : closeUrl}
@@ -313,6 +337,12 @@ export default function Camera({
                 )}
             </div>
 
+            {requestText && (
+                <div className="mx-3 mt-2 rounded-xl bg-white text-black px-3 py-2 text-[13px] font-semibold flex items-start gap-2">
+                    <Icon name="chat" size={16} className="shrink-0 mt-0.5" />
+                    <span>ผู้ซื้อขอ: “{requestText}”</span>
+                </div>
+            )}
             {mode !== 'proof' && (
                 <div className="mx-3 mt-2 rounded-xl bg-white/10 px-3 py-2 text-[11px] text-white/80 flex items-center gap-2">
                     <Icon name="photo_library" size={16} className="shrink-0" />
@@ -336,6 +366,7 @@ export default function Camera({
                         >
                             {taken && <Icon name="check" size={15} />}
                             {a.short}
+                            {a.required === false && !taken && <span className="opacity-60">+</span>}
                         </button>
                     );
                 })}
@@ -378,9 +409,13 @@ export default function Camera({
                             className="mt-4 w-full h-[52px] rounded-full bg-white text-black font-semibold flex items-center justify-center gap-2 disabled:opacity-50"
                         >
                             <Icon name="check" size={22} />
-                            {mode === 'proof' ? 'ครบ 4 มุม · ตรวจก่อนส่ง' : 'ส่งคำตอบชาเลนจ์'}
+                            {mode === 'proof' ? `ถ่ายแล้ว ${doneCount} รูป · ตรวจก่อนส่ง` : 'ส่งคำตอบชาเลนจ์'}
                         </button>
-                        <div className="text-center text-xs text-white/60 mt-2">เลือกมุมด้านบนแล้วกดชัตเตอร์เพื่อถ่ายใหม่</div>
+                        <div className="text-center text-xs text-white/60 mt-2">
+                            {hasOptional && doneCount < angles.length
+                                ? 'ถ่ายมุมเสริม (+) เพิ่มได้ ยิ่งครบคะแนนความมั่นใจยิ่งสูง · แตะมุมเพื่อถ่ายใหม่'
+                                : 'เลือกมุมด้านบนแล้วกดชัตเตอร์เพื่อถ่ายใหม่'}
+                        </div>
                     </>
                 )}
                 <div className="text-center text-[11px] text-white/50 mt-3">

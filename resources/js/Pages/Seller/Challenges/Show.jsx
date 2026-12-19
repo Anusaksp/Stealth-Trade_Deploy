@@ -1,4 +1,4 @@
-import { Head, router, usePage } from '@inertiajs/react';
+import { Head, router, useForm, usePage } from '@inertiajs/react';
 import { useState } from 'react';
 import StealthTradeLayout from '@/Layouts/StealthTradeLayout';
 import {
@@ -11,7 +11,48 @@ const CLOSED = {
     failed: { icon: 'report', title: 'ระบบตรวจไม่ผ่าน', desc: 'ส่งต่อให้ Supervisor ดู · ระหว่างนี้ป้ายพิสูจน์ถูกซ่อน' },
     expired: { icon: 'timer_off', title: 'หมดเวลาแล้ว', desc: 'นับเป็นพลาด 1 ครั้ง' },
     withdrawn: { icon: 'inventory', title: 'ปิดประกาศแล้ว', desc: 'คุณแจ้งว่าสินค้าไม่อยู่แล้ว (ไม่ลดคะแนน)' },
+    answered: { icon: 'rate_review', title: 'ส่งคำตอบแล้ว', desc: 'ระบบตรวจรหัสและเวลาผ่าน · รอผู้ซื้อดูรูปแล้วยืนยัน (ไม่กดภายใน 24 ชม. ถือว่าผ่าน)' },
+    rejected: { icon: 'block', title: 'ยกเลิกแล้ว', desc: 'Supervisor ตรวจแล้วเห็นว่าคำขอไม่เหมาะสม · ไม่นับเป็นพลาด' },
+    reported: { icon: 'pause_circle', title: 'ส่งให้ Supervisor ตรวจคำขอแล้ว', desc: 'เวลาหยุดนับไว้ · ถ้าคำขอเหมาะสม คุณจะได้แจ้งเตือนให้ตอบต่อด้วยเวลาที่เหลือ' },
 };
+
+/** ผู้ขายรายงานคำขอไม่เหมาะสม (ขอข้อมูลส่วนตัว / ขอสิ่งที่ทำไม่ได้) */
+function ReportRequest({ challenge }) {
+    const [open, setOpen] = useState(false);
+    const { data, setData, post, processing, errors } = useForm({ note: '' });
+
+    if (!open) {
+        return (
+            <button type="button" onClick={() => setOpen(true)} className="w-full text-sm text-neutral-600 underline underline-offset-4">
+                คำขอนี้ไม่เหมาะสม? รายงานให้ Supervisor ตรวจ
+            </button>
+        );
+    }
+
+    return (
+        <Card className="p-4">
+            <div className="text-sm font-semibold text-neutral-900">รายงานคำขอไม่เหมาะสม</div>
+            <div className="text-xs text-neutral-500 mt-1">
+                เวลาหยุดนับระหว่าง Supervisor ตรวจ · ถ้าคำขอไม่เหมาะสมจริง ชาเลนจ์ถูกยกเลิกและไม่นับพลาด
+            </div>
+            <textarea
+                value={data.note}
+                onChange={(e) => setData('note', e.target.value)}
+                rows={2}
+                maxLength={300}
+                placeholder="เช่น ขอให้ถ่ายบัตรประชาชน"
+                className="mt-3 w-full rounded-2xl border border-[#d6d6d6] bg-white text-neutral-900 px-3 py-2 text-sm focus:border-[#0a0a0a] focus:ring-0"
+            />
+            {errors.note && <div className="text-xs text-neutral-900 mt-1">{errors.note}</div>}
+            <div className="grid grid-cols-2 gap-2 mt-3">
+                <GrayButton onClick={() => setOpen(false)}>ยกเลิก</GrayButton>
+                <PrimaryButton onClick={() => post(route('seller.challenges.report', challenge.id))} disabled={processing}>
+                    ส่งให้ Supervisor
+                </PrimaryButton>
+            </div>
+        </Card>
+    );
+}
 
 /** C1 — ผู้ขายได้รับชาเลนจ์ (ผู้ซื้อเป็น "ผู้ซื้อนิรนาม" เสมอ) */
 export default function Show({ challenge, item, maxMissed, responseHours }) {
@@ -57,14 +98,46 @@ export default function Show({ challenge, item, maxMissed, responseHours }) {
                         </div>
                         <div className="text-xl font-bold text-neutral-900 mt-4">{closed.title}</div>
                         <div className="text-sm text-neutral-600 mt-1">{closed.desc}</div>
+                        {challenge.typed && (
+                            <div className="mt-4 bg-[#f5f5f5] rounded-2xl px-4 py-3 text-sm text-neutral-900">
+                                คำขอ: “{challenge.request_text}”
+                                {challenge.report_note && <div className="text-xs text-neutral-500 mt-1">เหตุผลที่คุณรายงาน: {challenge.report_note}</div>}
+                            </div>
+                        )}
                     </Card>
                 ) : (
                     <>
                         <Card className="p-6">
                             <div className="flex items-center justify-between">
-                                <div className="text-base font-bold text-neutral-900">โจทย์ของคุณ</div>
-                                <span className="text-[11px] text-neutral-500">สุ่มใหม่ทุกครั้ง</span>
+                                <div className="text-base font-bold text-neutral-900">{challenge.typed ? 'คำขอจากผู้ซื้อ' : 'โจทย์ของคุณ'}</div>
+                                <span className="text-[11px] text-neutral-500">รหัสสุ่มใหม่ทุกครั้ง</span>
                             </div>
+                            {challenge.typed ? (
+                                <ol className="mt-4 space-y-4">
+                                    <li className="flex gap-3">
+                                        <span className="w-7 h-7 rounded-full bg-[#0a0a0a] text-white font-mono text-sm font-bold flex items-center justify-center shrink-0">1</span>
+                                        <div>
+                                            <div className="text-sm text-neutral-600">ผู้ซื้อขอให้ถ่าย</div>
+                                            <div className="text-base font-semibold text-neutral-900">“{challenge.request_text}”</div>
+                                        </div>
+                                    </li>
+                                    <li className="flex gap-3">
+                                        <span className="w-7 h-7 rounded-full bg-[#0a0a0a] text-white font-mono text-sm font-bold flex items-center justify-center shrink-0">2</span>
+                                        <div>
+                                            <div className="text-sm text-neutral-600">จำนวนรูป</div>
+                                            <div className="text-base font-semibold text-neutral-900">{challenge.photo_count} รูป</div>
+                                        </div>
+                                    </li>
+                                    <li className="flex gap-3">
+                                        <span className="w-7 h-7 rounded-full bg-[#0a0a0a] text-white font-mono text-sm font-bold flex items-center justify-center shrink-0">3</span>
+                                        <div>
+                                            <div className="text-sm text-neutral-600">รหัสลายน้ำ</div>
+                                            <Code className="text-[22px] text-neutral-900">{challenge.code}</Code>
+                                            <div className="text-xs text-neutral-500">กล้องใส่ให้ทุกรูปอัตโนมัติ</div>
+                                        </div>
+                                    </li>
+                                </ol>
+                            ) : (
                             <ol className="mt-4 space-y-4">
                                 <li className="flex gap-3">
                                     <span className="w-7 h-7 rounded-full bg-[#0a0a0a] text-white font-mono text-sm font-bold flex items-center justify-center shrink-0">1</span>
@@ -89,6 +162,7 @@ export default function Show({ challenge, item, maxMissed, responseHours }) {
                                     </div>
                                 </li>
                             </ol>
+                            )}
                         </Card>
 
                         <GrayBox icon="photo_library">
@@ -101,6 +175,8 @@ export default function Show({ challenge, item, maxMissed, responseHours }) {
                             <Icon name="photo_camera" size={20} /> เปิดกล้องตอบชาเลนจ์
                         </PrimaryButton>
                         <div className="text-xs text-neutral-500 text-center -mt-1">เปิดได้บนมือถือเท่านั้น · บนคอมพิวเตอร์จะแสดง QR</div>
+
+                        {challenge.typed && <ReportRequest challenge={challenge} />}
 
                         {confirmClose ? (
                             <Card className="p-4">

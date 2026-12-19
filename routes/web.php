@@ -144,12 +144,16 @@ Route::middleware('auth')->group(function () {
         ->middleware('throttle:10,1')
         ->name('challenges.store');
     Route::get('/challenges/{challenge}', [ChallengeController::class, 'show'])->name('challenges.show');
+    Route::post('/challenges/{challenge}/verdict', [ChallengeController::class, 'verdict'])->name('challenges.verdict');
 
     // ชาเลนจ์ (ผู้ขาย)
     Route::get('/seller/challenges/{challenge}', [SellerChallengeController::class, 'show'])->name('seller.challenges.show');
     Route::get('/seller/challenges/{challenge}/capture', [SellerChallengeController::class, 'capture'])->middleware('mobile')->name('seller.challenges.capture');
     Route::get('/seller/challenges/{challenge}/status', [HandoffStatusController::class, 'challenge'])->name('seller.challenges.status');
     Route::post('/seller/challenges/{challenge}/submit', [SellerChallengeController::class, 'submit'])->name('seller.challenges.submit');
+    Route::post('/seller/challenges/{challenge}/report', [SellerChallengeController::class, 'report'])
+        ->middleware('throttle:10,60')
+        ->name('seller.challenges.report');
     Route::post('/seller/challenges/{challenge}/withdraw', [SellerChallengeController::class, 'withdraw'])->name('seller.challenges.withdraw');
 
     // Stock Verifier / Supervisor — ตรวจ proof ที่ระบบส่งมาให้คนดู
@@ -167,6 +171,7 @@ Route::middleware('auth')->group(function () {
         Route::get('/flags/{flag}', [ModerationController::class, 'show'])->name('flags.show');
         Route::post('/flags/{flag}/decide', [ModerationController::class, 'decide'])->name('flags.decide');
         Route::post('/challenges/{challenge}/resolve', [ModerationController::class, 'resolveChallenge'])->name('challenges.resolve');
+        Route::post('/challenges/{challenge}/report', [ModerationController::class, 'decideReport'])->name('challenges.report');
     });
 
     // ผู้ซื้อ: รายงานร้านนี้ → Flag เข้าคิว Supervisor

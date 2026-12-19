@@ -161,7 +161,7 @@ class ProofStockTest extends TestCase
         $this->actingAs($this->seller())->upload($token, 'front')->assertForbidden();
 
         // มุมที่ไม่อยู่ในโจทย์
-        $this->actingAs($seller)->upload($token, 'top')->assertUnprocessable();
+        $this->actingAs($seller)->upload($token, 'left')->assertUnprocessable();
 
         // ไม่ใช่ไฟล์ภาพ
         $this->actingAs($seller)->upload($token, 'front', [
@@ -229,26 +229,51 @@ class ProofStockTest extends TestCase
         $this->mobile()->get($path)->assertStatus(410);
     }
 
-    public function test_proof_angles_swap_defect_photo_for_other_side_when_no_defects(): void
+    public function test_proof_takes_two_to_six_photos_with_front_back_and_defect_required(): void
     {
         $seller = $this->seller();
 
-        // ไม่มีตำหนิ → ถ่ายด้านข้างอีกด้านแทน
+        // ไม่มีตำหนิ: บังคับหน้า + หลัง ที่เหลือเลือกถ่ายเพิ่ม (รวม 5 มุม) ไม่มีช่องตำหนิ
         $clean = $this->itemFor($seller, attrs: ['no_defects' => true]);
         $this->actingAs($seller)->post(route('items.proof.start', $clean), ['confirm' => '1']);
         $token = $this->openCamera(route('items.proof.capture', $clean));
-        $this->actingAs($seller)->upload($token, 'defect_serial')->assertUnprocessable();
-        $this->actingAs($seller)->upload($token, 'side_other')->assertCreated();
         $angles = $this->actingAs($seller)->mobile()->get(route('items.proof.capture', $clean))
             ->viewData('page')['props']['angles'];
-        $this->assertSame(['front', 'back', 'side', 'side_other'], array_column($angles, 'key'));
+        $this->assertSame(['front', 'back', 'side', 'side_other', 'top'], array_column($angles, 'key'));
+        $this->assertSame(['front', 'back'], array_column(array_filter($angles, fn ($a) => $a['required']), 'key'));
+        $this->actingAs($seller)->upload($token, 'defect_serial')->assertUnprocessable();
 
-        // มีตำหนิ → ยังต้องถ่ายตำหนิ / Serial
+        // ถ่ายแค่หน้า → ส่งไม่ได้ · หน้า + หลัง (2 รูป) → ส่งได้
+        $this->actingAs($seller)->upload($token, 'front')->assertCreated();
+        $this->actingAs($seller)->post(route('items.proof.submit', $clean))->assertSessionHas('error');
+        $this->actingAs($seller)->upload($token, 'back')->assertCreated();
+        $this->actingAs($seller)->post(route('items.proof.submit', $clean))->assertSessionHasNoErrors()->assertSessionMissing('error');
+        $this->assertSame(Item::PROOF_PENDING, $clean->fresh()->proof_status);
+
+        // มีตำหนิ: บังคับรูปตำหนิด้วย (รวม 6 มุม)
         $dented = $this->itemFor($seller, attrs: ['no_defects' => false]);
         $this->actingAs($seller)->post(route('items.proof.start', $dented), ['confirm' => '1']);
         $token = $this->openCamera(route('items.proof.capture', $dented));
-        $this->actingAs($seller)->upload($token, 'side_other')->assertUnprocessable();
+        $angles = $this->actingAs($seller)->mobile()->get(route('items.proof.capture', $dented))
+            ->viewData('page')['props']['angles'];
+        $this->assertCount(6, $angles);
+        $this->actingAs($seller)->upload($token, 'front')->assertCreated();
+        $this->actingAs($seller)->upload($token, 'back')->assertCreated();
+        $this->actingAs($seller)->post(route('items.proof.submit', $dented))->assertSessionHas('error');
         $this->actingAs($seller)->upload($token, 'defect_serial')->assertCreated();
+        $this->actingAs($seller)->post(route('items.proof.submit', $dented))->assertSessionMissing('error');
+    }
+
+    public function test_camera_page_tells_browser_to_resize_photos(): void
+    {
+        $seller = $this->seller();
+        $item = $this->itemFor($seller);
+        $this->actingAs($seller)->post(route('items.proof.start', $item), ['confirm' => '1']);
+
+        $this->actingAs($seller)->mobile()->get(route('items.proof.capture', $item))
+            ->assertInertia(fn (\Inertia\Testing\AssertableInertia $p) => $p
+                ->where('resize.max_side', 1600)
+                ->where('resize.max_kb', 1024));
     }
 
     public function test_full_proof_flow_watermarks_and_verifier_approves_once(): void
@@ -261,7 +286,8 @@ class ProofStockTest extends TestCase
         $token = $this->openCamera(route('items.proof.capture', $item));
         $req = ProofRequest::firstOrFail();
 
-        foreach ($req->allowedAngles() as $angle) {
+        // ถ่าย 4 รูป (บังคับ 2 + เสริม 2)
+        foreach (['front', 'back', 'side', 'side_other'] as $angle) {
             $this->actingAs($seller)->upload($token, $angle)->assertCreated()
                 ->assertJsonPath('photo.code', $req->code);
         }

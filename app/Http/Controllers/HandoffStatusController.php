@@ -35,8 +35,10 @@ class HandoffStatusController extends Controller
         abort_unless($request->user()->id === $item->user_id, 403);
 
         $draft = $item->proofRequests()->where('status', ProofRequest::STATUS_DRAFT)->latest('id')->first();
-        $taken = $draft ? $draft->photos()->count() : 0;
-        $total = $draft ? count($draft->allowedAngles()) : count(ProofRequest::anglesFor($item));
+        // นับเฉพาะมุมที่บังคับ (ที่เหลือเลือกถ่ายเพิ่มได้)
+        $required = $draft ? $draft->requiredAngles() : ProofRequest::requiredAnglesFor($item);
+        $taken = $draft ? $draft->photos()->whereIn('angle', $required)->count() : 0;
+        $total = count($required);
 
         // เสร็จเมื่อถ่ายครบทุกมุม (ไปตรวจ/ส่งต่อบนคอมได้) หรือส่งให้แอดมินจากมือถือไปแล้ว
         $submitted = ! $draft && $item->proofRequests()->where('status', '!=', ProofRequest::STATUS_DRAFT)

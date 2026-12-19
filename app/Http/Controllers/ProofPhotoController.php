@@ -37,7 +37,11 @@ class ProofPhotoController extends Controller
     {
         return $owner instanceof Challenge
             && $owner->buyer_id === $userId
-            && in_array($owner->status, [Challenge::STATUS_PASSED, Challenge::STATUS_FAILED], true)
-            && $owner->result_visible_until?->isFuture();
+            && (
+                // ผู้ขายตอบแล้ว รอผู้ซื้อดูรูปแล้วตัดสิน
+                $owner->status === Challenge::STATUS_ANSWERED
+                || (in_array($owner->status, [Challenge::STATUS_PASSED, Challenge::STATUS_FAILED], true)
+                    && $owner->result_visible_until?->isFuture())
+            );
     }
 }

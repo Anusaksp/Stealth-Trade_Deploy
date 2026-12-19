@@ -26,7 +26,7 @@ class HandoffStatusTest extends TestCase
         $seller = $this->seller();
         $item = $this->proofedItemWithReference($seller);
         $buyer = User::factory()->create();
-        $this->actingAs($buyer)->post(route('challenges.store', $item));
+        $this->actingAs($buyer)->post(route('challenges.store', $item), $this->challengeInput());
         $challenge = Challenge::firstOrFail();
 
         // คอม → หน้า QR พร้อมลิงก์เช็กสถานะ

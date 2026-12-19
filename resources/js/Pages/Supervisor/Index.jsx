@@ -50,7 +50,7 @@ function FlagRow({ f, done = false }) {
     );
 }
 
-export default function Index({ flags, recent, failedChallenges, overrides, policy }) {
+export default function Index({ flags, recent, failedChallenges, reportedChallenges = [], overrides, policy }) {
     const { flash } = usePage().props;
 
     return (
@@ -74,6 +74,41 @@ export default function Index({ flags, recent, failedChallenges, overrides, poli
                     <div className="space-y-2.5">{flags.map((f) => <FlagRow key={f.id} f={f} />)}</div>
                 )}
 
+                {reportedChallenges.length > 0 && (
+                    <div className="space-y-2.5">
+                        <h2 className="text-base font-bold text-neutral-900 pt-2">ผู้ขายรายงานคำขอ · เวลาหยุดนับ ({reportedChallenges.length})</h2>
+                        {reportedChallenges.map((c) => (
+                            <Card key={c.id} className="p-4">
+                                <div className="font-mono text-[11px] font-semibold tracking-[0.14em] text-neutral-500">CHALLENGE #{c.label}</div>
+                                <div className="text-sm font-semibold text-neutral-900">{c.item_name}</div>
+                                <div className="text-xs text-neutral-500">
+                                    ร้าน {c.seller_code} · ผู้ซื้อนิรนาม · รายงานเมื่อ {thaiDate(c.reported_at)} {thaiTime(c.reported_at)} · เหลือเวลา {Math.round((c.paused_seconds ?? 0) / 60)} นาที
+                                </div>
+                                <div className="mt-2 bg-[#f5f5f5] rounded-xl px-3 py-2 text-sm text-neutral-900">
+                                    คำขอ: “{c.request_text}” · {c.photo_count} รูป
+                                </div>
+                                <div className="text-xs text-neutral-600 mt-1.5">เหตุผลของผู้ขาย: {c.report_note}</div>
+                                <div className="flex gap-2 mt-3">
+                                    <button
+                                        type="button"
+                                        onClick={() => router.post(route('supervisor.challenges.report', c.id), { action: 'resume' }, { preserveScroll: true })}
+                                        className="h-10 px-4 rounded-full border border-[#d6d6d6] bg-white text-neutral-900 text-sm font-semibold hover:border-neutral-500"
+                                    >
+                                        คำขอเหมาะสม · ให้ตอบต่อ
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => router.post(route('supervisor.challenges.report', c.id), { action: 'reject' }, { preserveScroll: true })}
+                                        className="h-10 px-4 rounded-full bg-[#0a0a0a] text-white text-sm font-semibold"
+                                    >
+                                        ไม่เหมาะสม · ยกเลิก
+                                    </button>
+                                </div>
+                            </Card>
+                        ))}
+                    </div>
+                )}
+
                 {failedChallenges.length > 0 && (
                     <div className="space-y-2.5">
                         <h2 className="text-base font-bold text-neutral-900 pt-2">ชาเลนจ์ไม่ผ่าน · ป้ายถูกพักไว้ ({failedChallenges.length})</h2>
@@ -81,7 +116,13 @@ export default function Index({ flags, recent, failedChallenges, overrides, poli
                             <Card key={c.id} className="p-4">
                                 <div className="font-mono text-[11px] font-semibold tracking-[0.14em] text-neutral-500">CHALLENGE #{c.label}</div>
                                 <div className="text-sm font-semibold text-neutral-900">{c.item_name}</div>
-                                <div className="text-xs text-neutral-500">ร้าน {c.seller_code} · โจทย์ {c.angles.map((a) => a.short).join(' + ')}</div>
+                                <div className="text-xs text-neutral-500">
+                                    ร้าน {c.seller_code} · {c.why}
+                                    {!c.request_text && <> · โจทย์ {c.angles.map((a) => a.short).join(' + ')}</>}
+                                </div>
+                                {c.request_text && (
+                                    <div className="mt-2 bg-[#f5f5f5] rounded-xl px-3 py-2 text-sm text-neutral-900">คำขอ: “{c.request_text}”</div>
+                                )}
                                 <div className="grid grid-cols-3 gap-2 mt-3">
                                     {c.angles.map((a) => (
                                         <div key={a.key} className="aspect-square rounded-xl overflow-hidden bg-[#efefef]">

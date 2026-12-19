@@ -211,7 +211,7 @@ class ItemController extends Controller
         if ($viewer && ! $isOwner) {
             $mine = Challenge::where('item_id', $item->id)
                 ->where('buyer_id', $viewer->id)
-                ->where(fn ($q) => $q->where('status', Challenge::STATUS_PENDING)
+                ->where(fn ($q) => $q->whereIn('status', Challenge::OPEN_STATUSES)
                     ->orWhere('result_visible_until', '>', now()))
                 ->latest('id')
                 ->first();
@@ -234,12 +234,21 @@ class ItemController extends Controller
                 'can_challenge' => ! $isOwner && $reason === null,
                 'reason' => $reason,
                 'logged_in' => (bool) $viewer,
-                'remaining_today' => $viewer && ! $isOwner ? $challenges->remainingToday($item, $viewer) : 0,
+                'quote' => $viewer && ! $isOwner ? $challenges->quote($item, $viewer) : null,
                 'mine' => $mine ? [
                     'id' => $mine->id,
                     'status' => $mine->status,
                 ] : null,
-                'response_hours' => Challenge::RESPONSE_HOURS,
+                'response_hours' => Challenge::responseHours(),
+                'rules' => [
+                    'request_min' => (int) config('proofstock.challenge.request_min'),
+                    'request_max' => (int) config('proofstock.challenge.request_max'),
+                    'photos_min' => (int) config('proofstock.challenge.photos_min'),
+                    'photos_max' => (int) config('proofstock.challenge.photos_max'),
+                    'per_item_per_day' => (int) config('proofstock.challenge.per_item_per_day'),
+                    'open_per_item' => (int) config('proofstock.challenge.open_per_item'),
+                    'verdict_hours' => (int) config('proofstock.challenge.verdict_hours'),
+                ],
             ],
             'report' => [
                 'can_report' => (bool) $viewer && ! $isOwner,

@@ -96,7 +96,7 @@ class SystemInboxTest extends TestCase
         $buyer = User::factory()->create(['name' => 'ชื่อจริงผู้ซื้อ', 'email' => 'buyer.real@example.com']);
         $stranger = User::factory()->create();
 
-        $this->actingAs($buyer)->post(route('challenges.store', $item));
+        $this->actingAs($buyer)->post(route('challenges.store', $item), $this->challengeInput());
         $challenge = Challenge::firstOrFail();
 
         // ผู้ซื้อ: เห็นในแท็บ "ที่ส่ง" — ผู้ขายเป็นชื่อร้าน
@@ -128,6 +128,9 @@ class SystemInboxTest extends TestCase
 
         // มีผลแล้ว → ผู้ซื้อเห็นสถานะผ่าน
         $this->answerChallenge($seller, $challenge);
+        $this->actingAs($buyer)->getJson(route('notifications.index'))
+            ->assertJsonPath('challenges.sent.0.status', 'answered');
+        $this->actingAs($buyer)->post(route('challenges.verdict', $challenge), ['verdict' => 'match']);
         $this->actingAs($buyer)->getJson(route('notifications.index'))
             ->assertJsonPath('challenges.sent.0.status', 'passed');
 

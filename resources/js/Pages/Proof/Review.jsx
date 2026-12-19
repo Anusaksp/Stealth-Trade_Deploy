@@ -102,10 +102,10 @@ export default function Review({ item, request, angles, photos, checks, complete
                         <div className="text-sm font-semibold text-neutral-900 truncate">{item.name}</div>
                         <span
                             className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-semibold ${
-                                count === 4 ? 'bg-[#0a0a0a] text-white' : 'bg-[#ececec] text-neutral-700'
+                                complete ? 'bg-[#0a0a0a] text-white' : 'bg-[#ececec] text-neutral-700'
                             }`}
                         >
-                            {count}/4 รูปคู่รหัส
+                            {count}/{angles.length} รูปคู่รหัส
                         </span>
                     </div>
 
@@ -124,8 +124,9 @@ export default function Review({ item, request, angles, photos, checks, complete
                                 </>
                             ) : (
                                 <div className="w-full h-full flex flex-col items-center justify-center gap-1 text-neutral-400">
-                                    <Icon name="photo_camera" size={24} />
+                                    <Icon name={a.required === false ? 'add_a_photo' : 'photo_camera'} size={24} />
                                     <span className="text-xs">{a.label}</span>
+                                    <span className="text-[10px]">{a.required === false ? 'ไม่บังคับ' : 'บังคับ'}</span>
                                 </div>
                             );
                             const cls = `relative aspect-square rounded-2xl overflow-hidden block ${
@@ -143,7 +144,8 @@ export default function Review({ item, request, angles, photos, checks, complete
                         })}
                     </div>
                     <p className="text-xs text-neutral-500 mt-3">
-                        ทุกรูปมีลายน้ำรหัสจากกล้อง{isDraft ? ' · แตะรูปเพื่อถ่ายมุมนั้นใหม่' : ''}
+                        ทุกรูปมีลายน้ำรหัสจากกล้อง · ต้องมีด้านหน้าและด้านหลัง (และรูปตำหนิถ้ามี) ที่เหลือถ่ายเพิ่มได้ รวมไม่เกิน {angles.length} รูป
+                        {isDraft ? ' · แตะช่องเพื่อถ่ายมุมนั้น' : ''}
                     </p>
                 </Card>
 
@@ -167,7 +169,7 @@ export default function Review({ item, request, angles, photos, checks, complete
                         </PrimaryButton>
                         {!complete && (
                             <SecondaryButton href={route('items.proof.capture', item.id)} className="w-full">
-                                <Icon name="photo_camera" size={20} /> ถ่ายต่อให้ครบ
+                                <Icon name="photo_camera" size={20} /> ถ่ายรูปที่บังคับให้ครบ
                             </SecondaryButton>
                         )}
                     </div>

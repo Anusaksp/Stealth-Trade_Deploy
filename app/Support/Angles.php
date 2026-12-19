@@ -14,6 +14,9 @@ class Angles
         'top' => 'ด้านบน',
         'left' => 'ด้านซ้าย',
         'right' => 'ด้านขวา',
+        'shot_1' => 'รูปที่ 1',
+        'shot_2' => 'รูปที่ 2',
+        'shot_3' => 'รูปที่ 3',
     ];
 
     public const SHORT = [
@@ -26,6 +29,9 @@ class Angles
         'top' => 'บน',
         'left' => 'ซ้าย',
         'right' => 'ขวา',
+        'shot_1' => 'รูป 1',
+        'shot_2' => 'รูป 2',
+        'shot_3' => 'รูป 3',
     ];
 
     public static function label(string $angle): string
@@ -33,13 +39,17 @@ class Angles
         return self::LABELS[$angle] ?? $angle;
     }
 
-    /** @return array<int, array{key: string, label: string, short: string}> */
-    public static function describe(array $angles): array
+    /**
+     * @param  array<int, string>|null  $required  มุมที่บังคับ (null = บังคับทุกมุม)
+     * @return array<int, array{key: string, label: string, short: string, required: bool}>
+     */
+    public static function describe(array $angles, ?array $required = null): array
     {
         return array_map(fn ($a) => [
             'key' => $a,
             'label' => self::LABELS[$a] ?? $a,
             'short' => self::SHORT[$a] ?? $a,
+            'required' => $required === null || in_array($a, $required, true),
         ], array_values($angles));
     }
 }

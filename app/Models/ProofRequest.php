@@ -32,15 +32,31 @@ class ProofRequest extends Model
     public const REVIEW_NEW_SELLER = 'new_seller';
     public const REVIEW_RANDOM = 'random_sample';
 
-    /** มุมที่ต้องถ่ายตอนพิสูจน์ครั้งแรก (ตรงกับรูปตอนลงขาย) */
+    /** มุมเดิม (ก่อนเฟส 3 บังคับ 4 มุม) — เก็บไว้ให้ข้อมูลเก่าอ่านได้ */
     public const ANGLES = ['front', 'back', 'side', 'defect_serial'];
 
-    /** สินค้าไม่มีตำหนิ: ถ่ายด้านข้างอีกด้านแทนรูปตำหนิ / Serial */
     public const ANGLES_NO_DEFECTS = ['front', 'back', 'side', 'side_other'];
 
+    /** มุมที่บังคับ: หน้า + หลัง และรูปตำหนิถ้าสินค้ามีตำหนิ */
+    public static function requiredAnglesFor(Item $item): array
+    {
+        $required = config('proofstock.proof_photos.required', ['front', 'back']);
+        if (! $item->no_defects) {
+            $required[] = config('proofstock.proof_photos.defect_angle', 'defect_serial');
+        }
+
+        return array_values($required);
+    }
+
+    /** มุมที่ถ่ายได้ทั้งหมด (บังคับ + เลือกเพิ่ม) ไม่เกิน max */
     public static function anglesFor(Item $item): array
     {
-        return $item->no_defects ? self::ANGLES_NO_DEFECTS : self::ANGLES;
+        $all = array_values(array_unique(array_merge(
+            self::requiredAnglesFor($item),
+            config('proofstock.proof_photos.optional', ['side', 'side_other', 'top']),
+        )));
+
+        return array_slice($all, 0, (int) config('proofstock.proof_photos.max', 6));
     }
 
     /** อายุรหัสยืนยัน (นาที) */
@@ -149,6 +165,11 @@ class ProofRequest extends Model
     public function allowedAngles(): array
     {
         return self::anglesFor($this->item);
+    }
+
+    public function requiredAngles(): array
+    {
+        return self::requiredAnglesFor($this->item);
     }
 
     public function captureCode(): string

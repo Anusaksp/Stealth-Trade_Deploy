@@ -66,6 +66,7 @@ class HandleInertiaRequests extends Middleware
                 ? \App\Models\Flag::open()->count()
                     + \App\Models\Challenge::where('status', \App\Models\Challenge::STATUS_FAILED)
                         ->whereHas('item', fn ($q) => $q->whereNotNull('proof_suspended_at'))->count()
+                    + \App\Models\Challenge::where('status', \App\Models\Challenge::STATUS_REPORTED)->count()
                 : 0,
             'release_pending' => $supervisor
                 ? \App\Models\ProofRequest::whereIn('status', \App\Models\ProofRequest::RELEASABLE_STATUSES)->whereNull('released_at')->count()

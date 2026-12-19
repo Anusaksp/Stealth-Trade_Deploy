@@ -6,7 +6,9 @@ function fmt(n) {
     return Number(n ?? 0).toLocaleString('th-TH', { maximumFractionDigits: 2 });
 }
 
-export default function Checkout({ item, addresses, balance }) {
+export default function Checkout({ item, addresses, balance: rawBalance, challengeCredit = 0 }) {
+    // ค่าชาเลนจ์ที่ผ่านภายใน 7 วัน คืนเข้า Points ตอนกดซื้อ (= ส่วนลด)
+    const balance = Number(rawBalance ?? 0) + Number(challengeCredit ?? 0);
     const [addressId, setAddressId] = useState(addresses.find((a) => a.is_default)?.id ?? addresses[0]?.id ?? null);
     const [agree, setAgree] = useState(false);
     const [processing, setProcessing] = useState(false);
@@ -104,6 +106,11 @@ export default function Checkout({ item, addresses, balance }) {
                                 </div>
                                 <div className="text-xs text-neutral-500 mt-1 pl-6">
                                     พอยท์คงเหลือ ฿{fmt(balance)}
+                                    {challengeCredit > 0 && (
+                                        <span className="block text-neutral-900 font-semibold mt-0.5">
+                                            รวมค่าชาเลนจ์ที่ได้คืนเป็นส่วนลด ฿{fmt(challengeCredit)}
+                                        </span>
+                                    )}
                                 </div>
                                 <div className="text-xs text-neutral-600 mt-2 pl-6">
                                     จะหักจาก Wallet <span className="font-semibold text-neutral-900">฿{fmt(payable)}</span>

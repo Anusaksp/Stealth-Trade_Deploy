@@ -59,7 +59,8 @@ class NotificationController extends Controller
      */
     private static function receivedChallenges(User $user)
     {
-        return self::visible(Challenge::where('seller_id', $user->id))
+        // ที่ยังอยู่ในคิวยังไม่ส่งให้ผู้ขาย
+        return self::visible(Challenge::where('seller_id', $user->id)->where('status', '!=', Challenge::STATUS_QUEUED))
             ->with('item')
             ->get()
             ->map(fn (Challenge $c) => self::row($c, [
@@ -72,9 +73,9 @@ class NotificationController extends Controller
     private static function visible($query)
     {
         return $query
-            ->where(fn ($q) => $q->where('status', Challenge::STATUS_PENDING)
+            ->where(fn ($q) => $q->whereIn('status', Challenge::OPEN_STATUSES)
                 ->orWhere('result_visible_until', '>', now()))
-            ->orderByRaw('CASE WHEN status = ? THEN 0 ELSE 1 END', [Challenge::STATUS_PENDING])
+            ->orderByRaw('CASE WHEN status IN (?, ?) THEN 0 ELSE 1 END', [Challenge::STATUS_PENDING, Challenge::STATUS_ANSWERED])
             ->latest('id')
             ->limit(self::LIMIT);
     }
@@ -86,7 +87,7 @@ class NotificationController extends Controller
             'label' => $c->label(),
             'item_name' => $c->item?->name,
             'status' => $c->status,
-            'expires_at' => $c->expires_at->toISOString(),
+            'expires_at' => $c->expires_at?->toISOString(),
             'responded_at' => $c->responded_at?->toISOString(),
             'result_visible_until' => $c->result_visible_until?->toISOString(),
             ...$extra,

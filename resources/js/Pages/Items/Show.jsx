@@ -69,20 +69,28 @@ function ProofCard({ proof }) {
     );
 }
 
+const MINE_LABEL = {
+    queued: { icon: 'schedule', text: 'ชาเลนจ์ของคุณอยู่ในคิว' },
+    pending: { icon: 'hourglass_top', text: 'ดูสถานะชาเลนจ์' },
+    reported: { icon: 'pause_circle', text: 'ดูสถานะชาเลนจ์' },
+    answered: { icon: 'rate_review', text: 'ผู้ขายตอบแล้ว · ตรวจรูปและยืนยัน' },
+};
+
 function ChallengeCard({ challenge, onOpen }) {
     const mine = challenge.mine;
     let action;
     if (mine) {
+        const m = MINE_LABEL[mine.status] ?? { icon: 'task_alt', text: 'ดูผลชาเลนจ์' };
         action = (
             <PrimaryButton href={route('challenges.show', mine.id)} className="w-full">
-                <Icon name={mine.status === 'pending' ? 'hourglass_top' : 'task_alt'} size={20} />
-                {mine.status === 'pending' ? 'ดูสถานะชาเลนจ์' : 'ดูผลชาเลนจ์'}
+                <Icon name={m.icon} size={20} />
+                {m.text}
             </PrimaryButton>
         );
     } else if (challenge.can_challenge) {
         action = (
             <PrimaryButton onClick={onOpen} className="w-full">
-                <Icon name="casino" size={20} /> ชาเลนจ์ผู้ขาย
+                <Icon name="edit_note" size={20} /> ชาเลนจ์ผู้ขาย
             </PrimaryButton>
         );
     } else if (!challenge.logged_in) {
@@ -93,7 +101,7 @@ function ChallengeCard({ challenge, onOpen }) {
         action = (
             <>
                 <PrimaryButton disabled className="w-full">
-                    <Icon name="casino" size={20} /> ชาเลนจ์ผู้ขาย
+                    <Icon name="edit_note" size={20} /> ชาเลนจ์ผู้ขาย
                 </PrimaryButton>
                 {challenge.reason && <div className="text-xs text-neutral-500 mt-2 text-center">{challenge.reason}</div>}
             </>
@@ -104,7 +112,8 @@ function ChallengeCard({ challenge, onOpen }) {
         <div className="bg-white border-[3px] border-[#0a0a0a] rounded-3xl p-5">
             <div className="text-lg font-bold text-neutral-900">ยังมีของอยู่ "ตอนนี้" ไหม?</div>
             <p className="text-sm text-neutral-600 mt-1 leading-relaxed">
-                กดชาเลนจ์ ระบบจะสุ่มโจทย์ใหม่ให้ผู้ขายถ่ายรูปสดภายใน {challenge.response_hours} ชั่วโมง ผู้ขายไม่รู้ว่าใครเป็นคนกด
+                พิมพ์สิ่งที่อยากเห็น เช่น "ถ่ายด้านล่างกล้องให้เห็นเลขเครื่อง" ผู้ขายต้องถ่ายสดตอบภายใน {challenge.response_hours} ชั่วโมง
+                แล้วคุณเป็นคนตัดสินว่าตรงไหม · ผู้ขายไม่รู้ว่าใครเป็นคนกด
             </p>
             <div className="mt-4">{action}</div>
             <div className="text-xs text-neutral-500 mt-3 flex items-center justify-center gap-1">
@@ -114,66 +123,117 @@ function ChallengeCard({ challenge, onOpen }) {
     );
 }
 
-/** B2 — bottom sheet ยืนยันชาเลนจ์ */
+/** B2 — bottom sheet พิมพ์คำขอชาเลนจ์ */
 function ChallengeSheet({ item, challenge, onClose }) {
-    const { errors } = usePage().props;
-    const [sending, setSending] = useState(false);
+    const rules = challenge.rules;
+    const quote = challenge.quote ?? { free_left: 0, free_per_day: 3, fee: 0, balance: 0, credit_days: 7 };
+    const { data, setData, post, processing, errors } = useForm({ request_text: '', photo_count: 1 });
+    const len = data.request_text.trim().length;
+    const tooShort = len < rules.request_min;
+    const tooLong = len > rules.request_max;
+    const shortOfPoints = quote.fee > 0 && Number(quote.balance) < quote.fee;
 
-    const send = () => {
-        setSending(true);
-        router.post(route('challenges.store', item.id), {}, { preserveScroll: true, onFinish: () => setSending(false) });
+    const send = (e) => {
+        e.preventDefault();
+        post(route('challenges.store', item.id), { preserveScroll: true });
     };
 
-    const points = [
-        { icon: 'casino', title: 'ระบบสุ่มโจทย์ใหม่', desc: 'รหัสลายน้ำ + มุมที่ต้องถ่าย ไม่ซ้ำครั้งก่อน' },
-        { icon: 'timer', title: `ผู้ขายมีเวลา ${challenge.response_hours} ชั่วโมง`, desc: 'ถ่ายสดในแอปบนมือถือเท่านั้น' },
-        { icon: 'lock', title: 'ผลแจ้งเฉพาะคุณคนเดียว', desc: 'คนอื่นไม่เห็น · ลบหลัง 24 ชม.' },
-    ];
+    const examples = ['ถ่ายด้านล่างให้เห็นเลข serial', 'ถ่ายตอนเปิดเครื่องให้เห็นหน้าจอ', 'ถ่ายคู่กับกล่องและอุปกรณ์ทั้งหมด'];
 
     return (
         <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center">
             <div className="absolute inset-0 bg-black/50" onClick={onClose} />
-            <div className="relative w-full sm:max-w-[480px] bg-white rounded-t-3xl sm:rounded-3xl p-6 pb-[max(env(safe-area-inset-bottom),24px)] max-h-[92dvh] overflow-y-auto">
+            <form
+                onSubmit={send}
+                className="relative w-full sm:max-w-[480px] bg-white rounded-t-3xl sm:rounded-3xl p-6 pb-[max(env(safe-area-inset-bottom),24px)] max-h-[92dvh] overflow-y-auto"
+            >
                 <div className="w-10 h-1 rounded-full bg-[#e2e2e2] mx-auto mb-5 sm:hidden" />
-                <div className="w-14 h-14 rounded-full bg-[#0a0a0a] text-white flex items-center justify-center">
-                    <Icon name="casino" size={28} />
-                </div>
-                <Mono className="text-neutral-500 mt-4">CHALLENGE</Mono>
-                <div className="text-[22px] font-bold text-neutral-900 leading-tight mt-1">ส่งชาเลนจ์ให้ผู้ขาย</div>
+                <Mono className="text-neutral-500">CHALLENGE</Mono>
+                <div className="text-[22px] font-bold text-neutral-900 leading-tight mt-1">อยากให้ผู้ขายถ่ายอะไร?</div>
+                <div className="text-sm text-neutral-500 mt-1">ระบบใส่รหัสลายน้ำใหม่ให้ทุกรูป ผู้ขายต้องถ่ายสดในแอปภายใน {challenge.response_hours} ชม.</div>
 
-                <div className="mt-5 space-y-4">
-                    {points.map((p) => (
-                        <div key={p.title} className="flex gap-3">
-                            <span className="w-9 h-9 rounded-full bg-[#f2f2f2] flex items-center justify-center shrink-0">
-                                <Icon name={p.icon} size={18} />
-                            </span>
-                            <div>
-                                <div className="text-sm font-semibold text-neutral-900">{p.title}</div>
-                                <div className="text-xs text-neutral-500 mt-0.5">{p.desc}</div>
-                            </div>
-                        </div>
+                <label className="block mt-5">
+                    <span className="text-sm font-semibold text-neutral-900">คำขอของคุณ</span>
+                    <textarea
+                        value={data.request_text}
+                        onChange={(e) => setData('request_text', e.target.value)}
+                        rows={3}
+                        maxLength={rules.request_max + 20}
+                        placeholder="เช่น ถ่ายด้านล่างให้เห็นเลข serial"
+                        className="mt-2 w-full rounded-2xl border border-[#d6d6d6] bg-white text-neutral-900 px-4 py-3 text-sm focus:border-[#0a0a0a] focus:ring-0"
+                    />
+                </label>
+                <div className="flex items-center justify-between text-xs mt-1">
+                    <span className="text-neutral-500">ห้ามขอดูบัตร ใบหน้า ที่อยู่ เลขบัญชี หรือเบอร์โทรของผู้ขาย</span>
+                    <span className={`font-mono shrink-0 ml-2 ${tooShort || tooLong ? 'text-neutral-400' : 'text-neutral-900'}`}>
+                        {len}/{rules.request_max}
+                    </span>
+                </div>
+                <div className="flex flex-wrap gap-2 mt-3">
+                    {examples.map((ex) => (
+                        <button
+                            key={ex}
+                            type="button"
+                            onClick={() => setData('request_text', ex)}
+                            className="rounded-full bg-[#f2f2f2] px-3 py-1.5 text-xs text-neutral-700 hover:bg-[#e8e8e8]"
+                        >
+                            {ex}
+                        </button>
                     ))}
                 </div>
+                {errors.request_text && <div className="text-sm text-neutral-900 mt-2 flex gap-1.5"><Icon name="error" size={18} />{errors.request_text}</div>}
 
-                <div className="bg-[#efefef] rounded-2xl px-4 py-3.5 text-sm text-neutral-600 mt-5 flex gap-3">
-                    <Icon name="visibility_off" size={20} className="text-neutral-900 shrink-0" />
-                    <span>ผู้ขายเห็นคุณเป็น "ผู้ซื้อนิรนาม" · คุณจะได้ดูรูปที่ผู้ขายถ่ายตอบ (ลบ GPS แล้ว) แต่ไม่เห็นข้อมูลส่วนตัวของผู้ขาย</span>
+                <div className="mt-5">
+                    <div className="text-sm font-semibold text-neutral-900">จำนวนรูปที่ขอ</div>
+                    <div className="grid grid-cols-3 gap-2 mt-2">
+                        {Array.from({ length: rules.photos_max - rules.photos_min + 1 }, (_, i) => rules.photos_min + i).map((n) => (
+                            <button
+                                key={n}
+                                type="button"
+                                onClick={() => setData('photo_count', n)}
+                                className={`h-11 rounded-full text-sm font-semibold ${data.photo_count === n ? 'bg-[#0a0a0a] text-white' : 'bg-[#f2f2f2] text-neutral-700'}`}
+                            >
+                                {n} รูป
+                            </button>
+                        ))}
+                    </div>
+                    {errors.photo_count && <div className="text-sm text-neutral-900 mt-2">{errors.photo_count}</div>}
                 </div>
 
-                <div className="flex items-center justify-between text-sm mt-4">
-                    <span className="text-neutral-600">สิทธิ์ชาเลนจ์สินค้านี้วันนี้</span>
-                    <span className="font-semibold text-neutral-900">เหลือ {challenge.remaining_today} ครั้ง</span>
+                <div className="bg-[#efefef] rounded-2xl px-4 py-3.5 text-sm text-neutral-600 mt-5 space-y-1.5">
+                    <div className="flex items-center justify-between">
+                        <span>สิทธิ์ฟรีวันนี้</span>
+                        <span className="font-semibold text-neutral-900">เหลือ {quote.free_left}/{quote.free_per_day} ครั้ง</span>
+                    </div>
+                    <div className="flex items-center justify-between">
+                        <span>ครั้งนี้</span>
+                        <span className="font-semibold text-neutral-900">{quote.fee > 0 ? `${quote.fee} Points` : 'ฟรี'}</span>
+                    </div>
+                    {quote.fee > 0 && (
+                        <div className="text-xs text-neutral-500 pt-1">
+                            ได้คืนถ้าผู้ขายไม่ตอบหรือรูปไม่ตรง · ถ้าผ่านแล้วซื้อสินค้านี้ภายใน {quote.credit_days} วัน คืนเป็นส่วนลด · Points คงเหลือ {Number(quote.balance).toLocaleString('th-TH')}
+                        </div>
+                    )}
+                    <div className="text-xs text-neutral-500 pt-1">
+                        ผู้ขายเห็นคุณเป็น "ผู้ซื้อนิรนาม" · ชาเลนจ์สินค้าเดียวกันได้วันละ {rules.per_item_per_day} ครั้ง
+                    </div>
                 </div>
 
                 {errors?.challenge && <div className="text-sm text-neutral-900 mt-3 flex gap-1.5"><Icon name="error" size={18} />{errors.challenge}</div>}
+                {shortOfPoints && (
+                    <div className="text-sm text-neutral-900 mt-3 flex gap-1.5">
+                        <Icon name="error" size={18} /> Points ไม่พอ ·{' '}
+                        <a href={route('wallet.index')} className="underline font-semibold">เติม Points</a>
+                    </div>
+                )}
 
                 <div className="grid grid-cols-[1fr_2fr] gap-3 mt-5">
-                    <SecondaryButton onClick={onClose}>ยกเลิก</SecondaryButton>
-                    <PrimaryButton onClick={send} disabled={sending || challenge.remaining_today < 1}>
-                        {sending ? 'กำลังส่ง...' : 'ส่งชาเลนจ์'}
+                    <SecondaryButton type="button" onClick={onClose}>ยกเลิก</SecondaryButton>
+                    <PrimaryButton type="submit" disabled={processing || tooShort || tooLong || shortOfPoints}>
+                        {processing ? 'กำลังส่ง...' : quote.fee > 0 ? `ส่งชาเลนจ์ · ${quote.fee} Points` : 'ส่งชาเลนจ์'}
                     </PrimaryButton>
                 </div>
-            </div>
+            </form>
         </div>
     );
 }
@@ -228,7 +288,7 @@ function ReportSheet({ item, report, onClose }) {
                     maxLength={500}
                     rows={3}
                     placeholder={data.reason_code === 'F5' ? 'อธิบายสิ่งที่พบ (จำเป็น)' : 'รายละเอียดเพิ่มเติม (ไม่บังคับ)'}
-                    className="mt-3 w-full rounded-2xl border-[#e2e2e2] text-sm focus:border-neutral-900 focus:ring-neutral-900"
+                    className="mt-3 w-full rounded-2xl border-[#e2e2e2] bg-white text-neutral-900 text-sm focus:border-neutral-900 focus:ring-neutral-900"
                 />
                 {errors.note && <div className="text-sm text-red-600 mt-1">{errors.note}</div>}
                 {errors.report && <div className="text-sm text-red-600 mt-2">{errors.report}</div>}

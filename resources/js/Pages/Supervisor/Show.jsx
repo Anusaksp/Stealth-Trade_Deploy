@@ -137,7 +137,7 @@ export default function Show({ flag, item, proof, history, next }) {
                                         rows={3}
                                         maxLength={1000}
                                         placeholder="หมายเหตุ (ไม่บังคับ)"
-                                        className="w-full rounded-2xl border-[#e2e2e2] text-sm focus:border-neutral-900 focus:ring-neutral-900"
+                                        className="w-full rounded-2xl border-[#e2e2e2] bg-white text-neutral-900 text-sm focus:border-neutral-900 focus:ring-neutral-900"
                                     />
                                     <PrimaryButton type="submit" disabled={processing || !data.action} className="w-full">
                                         {processing ? 'กำลังบันทึก...' : 'บันทึกผล'}

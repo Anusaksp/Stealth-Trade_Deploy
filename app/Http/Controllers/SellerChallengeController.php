@@ -8,6 +8,7 @@ use App\Models\Item;
 use App\Services\ChallengeService;
 use App\Support\Angles;
 use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -17,6 +18,8 @@ class SellerChallengeController extends Controller
     public function show(Challenge $challenge): Response
     {
         $this->authorizeSeller($challenge);
+        // ยังอยู่ในคิว → ยังไม่ส่งให้ผู้ขาย
+        abort_if($challenge->status === Challenge::STATUS_QUEUED, 404);
         $challenge->load('item');
 
         auth()->user()->unreadNotifications()
@@ -30,9 +33,15 @@ class SellerChallengeController extends Controller
                 'status' => $challenge->status,
                 'from' => 'ผู้ซื้อนิรนาม',
                 'code' => $challenge->code,
-                'angles' => Angles::describe($challenge->angles),
+                'typed' => $challenge->isTyped(),
+                'request_text' => $challenge->request_text,
+                'photo_count' => $challenge->photo_count,
+                'angles' => Angles::describe($challenge->angles ?? []),
                 'tilt' => $challenge->tilt,
-                'expires_at' => $challenge->expires_at->toISOString(),
+                'expires_at' => $challenge->expires_at?->toISOString(),
+                'reported_at' => $challenge->reported_at?->toISOString(),
+                'report_note' => $challenge->report_note,
+                'paused_seconds' => $challenge->paused_seconds,
                 'responded_at' => $challenge->responded_at?->toISOString(),
                 'photos_taken' => $challenge->photos()->count(),
             ],
@@ -41,8 +50,8 @@ class SellerChallengeController extends Controller
                 'name' => $challenge->item?->name,
                 'missed_challenges' => $challenge->item?->missed_challenges ?? 0,
             ],
-            'maxMissed' => Item::MAX_MISSED_CHALLENGES,
-            'responseHours' => Challenge::RESPONSE_HOURS,
+            'maxMissed' => (int) config('proofstock.challenge.max_missed', Item::MAX_MISSED_CHALLENGES),
+            'responseHours' => Challenge::responseHours(),
         ]);
     }
 
@@ -51,7 +60,7 @@ class SellerChallengeController extends Controller
     {
         $this->authorizeSeller($challenge);
 
-        if (! $challenge->isPending() || $challenge->expires_at->isPast()) {
+        if (! $challenge->isPending() || ! $challenge->expires_at || $challenge->expires_at->isPast()) {
             return redirect()->route('seller.challenges.show', $challenge)->with('error', 'ชาเลนจ์นี้ปิดแล้ว');
         }
 
@@ -71,7 +80,9 @@ class SellerChallengeController extends Controller
             'submitUrl' => route('seller.challenges.submit', $challenge),
             'closeUrl' => route('seller.challenges.show', $challenge),
             'renewUrl' => route('seller.challenges.capture', $challenge),
-            'requirements' => 'เอียงสินค้าประมาณ '.$challenge->tilt.'°',
+            'requirements' => $challenge->isTyped() ? null : 'เอียงสินค้าประมาณ '.$challenge->tilt.'°',
+            'requestText' => $challenge->request_text,
+            'resize' => ProofController::resizeLimits(),
         ]);
     }
 
@@ -82,26 +93,42 @@ class SellerChallengeController extends Controller
         if (! $challenge->isPending()) {
             return redirect()->route('seller.challenges.show', $challenge)->with('error', 'ชาเลนจ์นี้ปิดแล้ว');
         }
-        if ($challenge->expires_at->isPast()) {
+        if (! $challenge->expires_at || $challenge->expires_at->isPast()) {
             return redirect()->route('seller.challenges.show', $challenge)->with('error', 'หมดเวลาตอบชาเลนจ์แล้ว');
         }
 
         $photos = $challenge->photos()->pluck('angle');
-        $missing = collect($challenge->angles)->diff($photos);
+        $missing = collect($challenge->angles ?? [])->diff($photos);
         if ($missing->isNotEmpty()) {
-            return back()->with('error', 'ยังถ่ายไม่ครบทุกมุมที่โจทย์สั่ง');
+            return back()->with('error', 'ยังถ่ายไม่ครบทุกรูปที่ผู้ซื้อขอ');
         }
 
         $service->resolve($challenge);
 
-        return redirect()->route('seller.challenges.show', $challenge)->with('success', 'ส่งคำตอบแล้ว · ผลแจ้งผู้ซื้อที่กดคนเดียว');
+        return redirect()->route('seller.challenges.show', $challenge)->with('success', 'ส่งคำตอบแล้ว · ผู้ซื้อที่กดจะดูรูปแล้วยืนยันผล');
+    }
+
+    /** "รายงานคำขอไม่เหมาะสม" → นาฬิกาหยุด ส่ง Supervisor ตรวจ */
+    public function report(Request $request, Challenge $challenge, ChallengeService $service): RedirectResponse
+    {
+        $this->authorizeSeller($challenge);
+        abort_unless($challenge->isTyped(), 409);
+
+        $data = $request->validate(['note' => ['required', 'string', 'min:5', 'max:300']], [
+            'note.required' => 'บอกเหตุผลสั้น ๆ ว่าคำขอไม่เหมาะสมตรงไหน',
+            'note.min' => 'บอกเหตุผลอย่างน้อย 5 ตัวอักษร',
+        ]);
+        $service->report($challenge, $data['note']);
+
+        return redirect()->route('seller.challenges.show', $challenge)
+            ->with('success', 'ส่งให้ Supervisor ตรวจแล้ว · เวลาหยุดนับระหว่างรอ');
     }
 
     /** "สินค้าไม่อยู่แล้ว · ปิดประกาศ" — ไม่ลดคะแนน */
     public function withdraw(Challenge $challenge, ChallengeService $service): RedirectResponse
     {
         $this->authorizeSeller($challenge);
-        abort_unless($challenge->isPending(), 409);
+        abort_unless(in_array($challenge->status, [Challenge::STATUS_PENDING, Challenge::STATUS_REPORTED], true), 409);
 
         $service->withdrawItem($challenge->item);
 

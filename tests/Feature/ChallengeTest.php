@@ -23,43 +23,84 @@ class ChallengeTest extends TestCase
         $this->withoutVite();
     }
 
-    private function answer(User $seller, Challenge $challenge): void
+    /** ผู้ขายถ่ายตอบ แล้ว (ถ้าระบุ) ผู้ซื้อตัดสิน */
+    private function answer(User $seller, Challenge $challenge, ?string $verdict = 'match'): void
     {
         $token = $this->openCamera(route('seller.challenges.capture', $challenge), $seller);
         foreach ($challenge->angles as $angle) {
             $this->actingAs($seller)->upload($token, $angle)->assertCreated();
         }
         $this->actingAs($seller)->post(route('seller.challenges.submit', $challenge))->assertSessionHasNoErrors();
+
+        if ($verdict) {
+            $this->actingAs($challenge->buyer)->post(route('challenges.verdict', $challenge), ['verdict' => $verdict])
+                ->assertRedirect(route('challenges.show', $challenge));
+        }
     }
 
-    public function test_buyer_can_challenge_only_once_per_item_per_24_hours(): void
+    public function test_buyer_types_request_and_limits_per_item(): void
     {
         $seller = $this->seller();
         $item = $this->proofedItemWithReference($seller);
         $buyer = User::factory()->create();
 
-        $this->actingAs($buyer)->post(route('challenges.store', $item))
+        $this->actingAs($buyer)->post(route('challenges.store', $item), $this->challengeInput('ถ่ายด้านล่างให้เห็นเลข serial', 2))
             ->assertRedirect(route('challenges.show', Challenge::firstOrFail()));
 
         $c = Challenge::firstOrFail();
-        $this->assertCount(2, $c->angles);
-        $this->assertNotSame($c->angles[0], $c->angles[1]);
+        $this->assertSame('ถ่ายด้านล่างให้เห็นเลข serial', $c->request_text);
+        $this->assertSame(['shot_1', 'shot_2'], $c->angles);
+        $this->assertNull($c->tilt);
+        $this->assertSame(0, $c->fee_points);
         $this->assertMatchesRegularExpression('/^[A-Z2-9]{2}-[A-Z2-9]{2}-[A-Z2-9]{2}$/', $c->code);
         $this->assertTrue($c->commitmentMatches());
+        $this->assertSame(Challenge::computeRequestCommitment($c->code, $c->request_text, 2, $c->salt), $c->commitment_hash);
         $this->assertTrue($c->expires_at->equalTo($c->created_at->copy()->addHours(5)));
 
-        // รอบสองในวันเดียว (ยัง pending)
-        $this->actingAs($buyer)->post(route('challenges.store', $item))->assertSessionHasErrors('challenge');
+        // ค้างได้ 1 รายการต่อสินค้า
+        $this->actingAs($buyer)->post(route('challenges.store', $item), $this->challengeInput())->assertSessionHasErrors('challenge');
 
-        // แม้ผลออกแล้ว ก็ยังนับสิทธิ์
+        // ได้ผลแล้วชาเลนจ์ซ้ำได้ แต่ไม่เกิน 2 ครั้งต่อสินค้าต่อวัน
         $this->answer($seller, $c);
-        $this->actingAs($buyer)->post(route('challenges.store', $item))->assertSessionHasErrors('challenge');
-        $this->assertSame(1, Challenge::count());
+        $this->actingAs($buyer)->post(route('challenges.store', $item), $this->challengeInput())->assertSessionHasNoErrors();
+        $second = Challenge::latest('id')->first();
+        $this->answer($seller, $second);
+        $this->actingAs($buyer)->post(route('challenges.store', $item), $this->challengeInput())->assertSessionHasErrors('challenge');
+        $this->assertSame(2, Challenge::count());
 
-        // ผ่านไป 24 ชม. ได้สิทธิ์ใหม่
-        $this->travel(25)->hours();
-        $this->actingAs($buyer)->post(route('challenges.store', $item))->assertSessionHasNoErrors();
-        $this->assertSame(2, Challenge::where('buyer_id', $buyer->id)->count());
+        // วันใหม่ได้สิทธิ์ใหม่
+        $this->travel(1)->day();
+        $this->actingAs($buyer)->post(route('challenges.store', $item), $this->challengeInput())->assertSessionHasNoErrors();
+        $this->assertSame(3, Challenge::where('buyer_id', $buyer->id)->count());
+    }
+
+    public function test_request_text_is_filtered(): void
+    {
+        $seller = $this->seller();
+        $item = $this->proofedItemWithReference($seller);
+        $buyer = User::factory()->create();
+
+        $bad = [
+            'สั้นไป',                                        // < 10 ตัวอักษร
+            str_repeat('ก', 201),                            // > 200 ตัวอักษร
+            'ขอดูบัตรประชาชนคู่กับสินค้าหน่อยครับ',            // บัตร
+            'ถ่ายคู่กับใบหน้าของคุณด้วยนะครับ',                 // ใบหน้า
+            'ขอที่อยู่ร้านด้วย จะไปรับเอง',                     // ที่อยู่
+            'เขียนเลข 123-456-7890 ไว้ข้างสินค้า',            // ตัวเลขยาว
+        ];
+        foreach ($bad as $text) {
+            $this->actingAs($buyer)->post(route('challenges.store', $item), $this->challengeInput($text))
+                ->assertSessionHasErrors('request_text');
+        }
+
+        $this->actingAs($buyer)->post(route('challenges.store', $item), $this->challengeInput('ถ่ายด้านหน้า', 4))
+            ->assertSessionHasErrors('photo_count');
+        $this->assertSame(0, Challenge::count());
+
+        // "ด้านหน้า" / "หน้าจอ" ไม่ใช่คำต้องห้าม (คนละเรื่องกับใบหน้า)
+        $this->actingAs($buyer)->post(route('challenges.store', $item), $this->challengeInput('ถ่ายด้านหน้าตอนเปิดเครื่องให้เห็นหน้าจอ', 1))
+            ->assertSessionHasNoErrors();
+        $this->assertSame(1, Challenge::count());
     }
 
     public function test_cannot_challenge_unproven_or_own_item(): void
@@ -68,9 +109,12 @@ class ChallengeTest extends TestCase
         $unproven = $this->itemFor($seller);
         $proofed = $this->proofedItemWithReference($seller);
 
-        $this->post(route('challenges.store', $proofed))->assertRedirect(route('login'));
-        $this->actingAs(User::factory()->create())->post(route('challenges.store', $unproven))->assertSessionHasErrors('challenge');
-        $this->actingAs($seller)->post(route('challenges.store', $proofed))->assertSessionHasErrors('challenge');
+        $this->post(route('challenges.store', $proofed), $this->challengeInput())->assertRedirect(route('login'));
+        $this->actingAs(User::factory()->create())->post(route('challenges.store', $unproven), $this->challengeInput())->assertSessionHasErrors('challenge');
+        $this->actingAs($seller)->post(route('challenges.store', $proofed), $this->challengeInput())->assertSessionHasErrors('challenge');
+        // ยังไม่ยืนยันอีเมล
+        $this->actingAs(User::factory()->unverified()->create())->post(route('challenges.store', $proofed), $this->challengeInput())
+            ->assertSessionHasErrors('challenge');
 
         $this->assertSame(0, Challenge::count());
     }
@@ -80,7 +124,7 @@ class ChallengeTest extends TestCase
         $seller = $this->seller();
         $item = $this->proofedItemWithReference($seller);
 
-        $this->actingAs(User::factory()->create())->post(route('challenges.store', $item));
+        $this->actingAs(User::factory()->create())->post(route('challenges.store', $item), $this->challengeInput());
         $first = Challenge::firstOrFail();
 
         $this->travel(299)->minutes();
@@ -97,7 +141,7 @@ class ChallengeTest extends TestCase
         $this->actingAs($seller)->mobile()->get(route('seller.challenges.capture', $first))->assertRedirect(route('seller.challenges.show', $first));
 
         // ผู้ซื้อคนที่สอง ไม่ตอบอีก → พลาดครบ 2 → ป้ายหลุด
-        $this->actingAs(User::factory()->create())->post(route('challenges.store', $item));
+        $this->actingAs(User::factory()->create())->post(route('challenges.store', $item), $this->challengeInput());
         $this->travel(301)->minutes();
         $this->artisan('challenges:expire');
 
@@ -113,7 +157,7 @@ class ChallengeTest extends TestCase
         $item = $this->proofedItemWithReference($seller);
         $buyer = User::factory()->create();
 
-        $this->actingAs($buyer)->post(route('challenges.store', $item));
+        $this->actingAs($buyer)->post(route('challenges.store', $item), $this->challengeInput());
         $challenge = Challenge::firstOrFail();
         $this->answer($seller, $challenge);
         $this->assertSame(Challenge::STATUS_PASSED, $challenge->fresh()->status);
@@ -143,7 +187,7 @@ class ChallengeTest extends TestCase
         $item = $this->proofedItemWithReference($seller);
         $buyer = User::factory()->create(['name' => 'นางสาวผู้ซื้อ ตัวจริง', 'email' => 'buyer.secret@example.com']);
 
-        $this->actingAs($buyer)->post(route('challenges.store', $item));
+        $this->actingAs($buyer)->post(route('challenges.store', $item), $this->challengeInput());
         $challenge = Challenge::firstOrFail();
 
         // แจ้งเตือนผู้ขาย (ในแอป) — ไม่มีตัวตนผู้ซื้อ
@@ -170,7 +214,7 @@ class ChallengeTest extends TestCase
         $item = $this->proofedItemWithReference($seller);
         $buyer = User::factory()->create();
 
-        $this->actingAs($buyer)->post(route('challenges.store', $item));
+        $this->actingAs($buyer)->post(route('challenges.store', $item), $this->challengeInput());
         $challenge = Challenge::firstOrFail();
         $this->answer($seller, $challenge);
 
@@ -188,6 +232,12 @@ class ChallengeTest extends TestCase
 
         $this->artisan('challenges:purge');
         $this->assertNull(Challenge::find($challenge->id));
+        // ตัวเลขยังอยู่ทำสถิติ (ไม่มีคำขอหรือรูป)
+        $stat = \App\Models\ChallengeStat::where('challenge_id', $challenge->id)->firstOrFail();
+        $this->assertSame('passed', $stat->outcome);
+        $this->assertSame('match', $stat->buyer_verdict);
+        $this->assertSame($buyer->id, $stat->buyer_id);
+        $this->assertNotNull($stat->response_seconds);
         $this->assertSame(0, ProofPhoto::count());
         $paths->each(fn ($p) => Storage::assertMissing($p));
         $this->assertSame(0, $buyer->notifications()->count());
@@ -198,7 +248,7 @@ class ChallengeTest extends TestCase
         $seller = $this->seller();
         $item = $this->proofedItemWithReference($seller);
         $buyer = User::factory()->create();
-        $this->actingAs($buyer)->post(route('challenges.store', $item));
+        $this->actingAs($buyer)->post(route('challenges.store', $item), $this->challengeInput());
         $challenge = Challenge::firstOrFail();
 
         $this->actingAs($buyer)->post(route('seller.challenges.withdraw', $challenge))->assertForbidden();
@@ -216,7 +266,7 @@ class ChallengeTest extends TestCase
         $buyer = User::factory()->create();
         $stranger = User::factory()->create();
 
-        $this->actingAs($buyer)->post(route('challenges.store', $item));
+        $this->actingAs($buyer)->post(route('challenges.store', $item), $this->challengeInput());
         $challenge = Challenge::firstOrFail();
 
         $token = $this->openCamera(route('seller.challenges.capture', $challenge), $seller);
@@ -229,6 +279,7 @@ class ChallengeTest extends TestCase
         $this->actingAs($buyer)->get(route('proof-photos.show', $photo))->assertForbidden();
 
         $this->mobile()->actingAs($seller)->post(route('seller.challenges.submit', $challenge));
+        $this->assertSame(Challenge::STATUS_ANSWERED, $challenge->fresh()->status);
 
         // มีผลแล้ว → หน้าผลมีรายการรูป (ไม่มี path ไฟล์) และเปิดรูปได้
         $page = $this->actingAs($buyer)->get(route('challenges.show', $challenge))
@@ -254,7 +305,8 @@ class ChallengeTest extends TestCase
         ]);
         $this->actingAs($buyer)->get(route('proof-photos.show', $reference))->assertForbidden();
 
-        // เลย 24 ชม. → ดูไม่ได้แล้ว (ก่อน job ลบไฟล์จริง)
+        // ผู้ซื้อยืนยันแล้ว → เลย 24 ชม. ดูไม่ได้แล้ว (ก่อน job ลบไฟล์จริง)
+        $this->actingAs($buyer)->post(route('challenges.verdict', $challenge), ['verdict' => 'match']);
         $this->travel(25)->hours();
         $this->actingAs($buyer)->get(route('proof-photos.show', $photo))->assertForbidden();
     }

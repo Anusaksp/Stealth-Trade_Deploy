@@ -36,6 +36,8 @@ class OrderController extends Controller
             ],
             'addresses' => $user->addresses()->latest()->get(),
             'balance' => $user->profile?->balance ?? 0,
+            // ค่าชาเลนจ์ที่ผ่านภายใน 7 วัน → คืนเป็นส่วนลดตอนซื้อ
+            'challengeCredit' => app(\App\Services\ChallengeService::class)->pendingCredit($user, $item),
         ]);
     }
 
@@ -53,6 +55,9 @@ class OrderController extends Controller
 
         $address = Address::findOrFail($data['address_id']);
         abort_unless($address->user_id === auth()->id(), 403);
+
+        // ค่าชาเลนจ์สินค้านี้ที่ผ่านภายใน 7 วัน → คืนเข้า Points ก่อนตัดเงิน (= ส่วนลด)
+        app(\App\Services\ChallengeService::class)->creditOnPurchase(auth()->user(), $item);
 
         $profile = auth()->user()->profile()->firstOrCreate(['user_id' => auth()->id()]);
         $balance = (float) $profile->balance;

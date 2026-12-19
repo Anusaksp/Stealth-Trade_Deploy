@@ -12,6 +12,7 @@ use App\Models\ProofRequest;
 use App\Models\Strike;
 use App\Models\User;
 use App\Notifications\StealthNotice;
+use App\Services\ChallengeService;
 use App\Services\Moderation;
 use App\Support\Angles;
 use App\Support\Anon;
@@ -55,14 +56,34 @@ class ModerationController extends Controller
                 'item_name' => $c->item?->name,
                 'seller_code' => Anon::sellerCode($c->seller_id),
                 'responded_at' => $c->responded_at?->toISOString(),
-                'angles' => Angles::describe($c->angles),
+                'angles' => Angles::describe($c->angles ?? []),
                 'photos' => ProofController::photoMap($c),
+                'request_text' => $c->request_text,
+                'why' => $c->buyer_verdict === 'mismatch' ? 'ผู้ซื้อบอกว่ารูปไม่ตรงคำขอ' : 'ระบบตรวจรหัสหรือเวลาไม่ผ่าน',
+            ]);
+
+        // ผู้ขายรายงานคำขอไม่เหมาะสม → นาฬิกาหยุด รอตัดสิน (ผู้ซื้อเป็นนิรนาม)
+        $reported = Challenge::with('item')
+            ->where('status', Challenge::STATUS_REPORTED)
+            ->orderBy('reported_at')
+            ->get()
+            ->map(fn (Challenge $c) => [
+                'id' => $c->id,
+                'label' => $c->label(),
+                'item_name' => $c->item?->name,
+                'seller_code' => Anon::sellerCode($c->seller_id),
+                'request_text' => $c->request_text,
+                'photo_count' => $c->photo_count,
+                'report_note' => $c->report_note,
+                'reported_at' => $c->reported_at?->toISOString(),
+                'paused_seconds' => $c->paused_seconds,
             ]);
 
         return Inertia::render('Supervisor/Index', [
             'flags' => $open,
             'recent' => $recent,
             'failedChallenges' => $failed,
+            'reportedChallenges' => $reported,
             'overrides' => $this->overrideStats(),
             'policy' => [
                 'window_days' => config('proofstock.moderation.strike_window_days'),
@@ -174,6 +195,17 @@ class ModerationController extends Controller
         }
 
         return back()->with('success', 'บันทึกแล้ว');
+    }
+
+    /** คำขอที่ผู้ขายรายงาน: เหมาะสม → ตอบต่อ · ไม่เหมาะสม → ยกเลิก */
+    public function decideReport(Request $request, Challenge $challenge, ChallengeService $service): RedirectResponse
+    {
+        $data = $request->validate(['action' => ['required', 'in:resume,reject']]);
+        $service->decideReport($challenge, $data['action'] === 'resume');
+
+        return back()->with('success', $data['action'] === 'resume'
+            ? 'ให้ผู้ขายตอบต่อแล้ว · เวลานับต่อจากเดิม'
+            : 'ยกเลิกชาเลนจ์แล้ว · ไม่นับพลาดให้ผู้ขาย');
     }
 
     private function summary(Flag $f): array

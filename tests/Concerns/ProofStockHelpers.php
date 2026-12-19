@@ -139,6 +139,23 @@ trait ProofStockHelpers
         return $item;
     }
 
+    /** ข้อมูลฟอร์มชาเลนจ์แบบผู้ซื้อพิมพ์เอง */
+    protected function challengeInput(string $text = 'ถ่ายด้านล่างให้เห็นเลข serial ชัด ๆ', int $photos = 2): array
+    {
+        return ['request_text' => $text, 'photo_count' => $photos];
+    }
+
+    protected function giveBalance(User $user, float $points): void
+    {
+        $profile = Profile::firstOrCreate(['user_id' => $user->id]);
+        $profile->forceFill(['balance' => $points])->save();
+    }
+
+    protected function balanceOf(User $user): float
+    {
+        return (float) Profile::where('user_id', $user->id)->value('balance');
+    }
+
     protected function pageJson($response): string
     {
         $props = $response->viewData('page')['props'];

@@ -104,13 +104,14 @@ class ProofController extends Controller
             'deadline' => $draft->code_expires_at->toISOString(),
             'deadlineLabel' => 'หมดอายุใน',
             'uploadUrl' => route('capture.store', $token),
-            'angles' => Angles::describe($draft->allowedAngles()),
+            'angles' => Angles::describe($draft->allowedAngles(), $draft->requiredAngles()),
             'photos' => $this->photoMap($draft),
             'doneUrl' => route('items.proof.review', $item),
             'submitUrl' => null,
             'closeUrl' => route('items.proof.intro', $item),
             'renewUrl' => route('items.proof.capture', $item),
             'requirements' => null,
+            'resize' => self::resizeLimits(),
         ]);
     }
 
@@ -133,7 +134,7 @@ class ProofController extends Controller
                 'code' => $req->code,
                 'submitted_at' => $req->submitted_at?->toISOString(),
             ],
-            'angles' => Angles::describe($req->allowedAngles()),
+            'angles' => Angles::describe($req->allowedAngles(), $req->requiredAngles()),
             'photos' => $this->photoMap($req),
             'checks' => $checks,
             'complete' => $checks['all_angles'] && $checks['watermark'],
@@ -170,7 +171,7 @@ class ProofController extends Controller
 
         $checks = $this->checks($draft, $draft->photos()->get());
         if (! $checks['all_angles'] || ! $checks['watermark'] || ! $checks['in_window']) {
-            return back()->with('error', 'ต้องถ่ายสดครบ 4 มุมด้วยรหัสปัจจุบันก่อนส่ง');
+            return back()->with('error', 'ต้องถ่ายสดด้านหน้าและด้านหลัง (และรูปตำหนิถ้ามี) ด้วยรหัสปัจจุบันก่อนส่ง');
         }
 
         DB::transaction(function () use ($draft, $item) {
@@ -255,12 +256,24 @@ class ProofController extends Controller
         ])->all();
     }
 
+    /** ย่อรูปในเบราว์เซอร์ก่อนอัปโหลด (ด้านยาว px, ขนาดไฟล์ KB) */
+    public static function resizeLimits(): array
+    {
+        return [
+            'max_side' => (int) config('proofstock.proof_photos.upload_max_side', 1600),
+            'max_kb' => (int) config('proofstock.proof_photos.upload_max_kb', 1024),
+        ];
+    }
+
     /** @return array<string, bool> */
     private function checks(ProofRequest $req, $photos): array
     {
         return [
             'in_app' => $photos->isNotEmpty(),
-            'all_angles' => collect($req->allowedAngles())->every(fn ($a) => $photos->contains('angle', $a)),
+            // 2–6 รูป: ต้องมีมุมที่บังคับครบ ที่เหลือเลือกถ่ายเพิ่มได้
+            'all_angles' => collect($req->requiredAngles())->every(fn ($a) => $photos->contains('angle', $a))
+                && $photos->count() >= (int) config('proofstock.proof_photos.min', 2)
+                && $photos->count() <= (int) config('proofstock.proof_photos.max', 6),
             'watermark' => $photos->isNotEmpty() && $photos->every(fn ($p) => hash_equals($req->code, $p->watermark_code)),
             'in_window' => $photos->isNotEmpty() && $photos->every(
                 fn ($p) => $p->captured_at->betweenIncluded($req->code_issued_at, $req->code_expires_at)
