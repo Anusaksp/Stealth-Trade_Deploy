@@ -2,6 +2,7 @@
 
 namespace Database\Seeders;
 
+use App\Models\Flag;
 use App\Models\Item;
 use App\Models\ItemType;
 use App\Models\Profile;
@@ -30,7 +31,7 @@ class ProofStockSeeder extends Seeder
         $this->call(ItemTypeSeeder::class);
 
         $seller = $this->user('seller@stealth.test', 'Seller Demo', ['shop_handle' => 'ร้านกล้องเงียบ']);
-        $this->user('buyer@stealth.test', 'Buyer Demo', ['display_name' => 'ผู้ซื้อทดสอบ']);
+        $buyer = $this->user('buyer@stealth.test', 'Buyer Demo', ['display_name' => 'ผู้ซื้อทดสอบ']);
         $this->user('admin@stealth.test', 'Admin Demo', [])->forceFill(['role' => User::ROLE_ADMIN])->save();
         $this->user('supervisor@stealth.test', 'Supervisor Demo', [])->forceFill(['role' => User::ROLE_SUPERVISOR])->save();
         $staff = $this->user('verifier@stealth.test', 'Verifier Demo', []);
@@ -41,6 +42,19 @@ class ProofStockSeeder extends Seeder
         $this->item($seller, $type, 'เลนส์ 50mm f/1.8 (ตัวอย่าง ยังไม่พิสูจน์)', 3200, Item::PROOF_UNPROVEN, $images, $verifier);
         $this->item($seller, $type, 'กล้องฟิล์ม Olympus OM-1 (ตัวอย่าง รอตรวจ)', 8900, Item::PROOF_PENDING, $images, $verifier);
         $this->item($seller, $type, 'หูฟัง Sony WH-1000XM4 (ตัวอย่าง พิสูจน์แล้ว)', 5400, Item::PROOF_PROOFED, $images, $verifier, $staff);
+
+        // ตัวอย่างคิว Supervisor: ผู้ซื้อรายงานร้าน (ร้านยังเปิดอยู่จนกว่า Supervisor ตัดสิน)
+        $reported = Item::where('user_id', $seller->id)->where('name', 'like', 'เลนส์ 50mm%')->first();
+        if ($reported && ! Flag::where('seller_id', $seller->id)->exists()) {
+            Flag::create([
+                'seller_id' => $seller->id,
+                'item_id' => $reported->id,
+                'source' => Flag::SOURCE_BUYER,
+                'reason_code' => 'F2',
+                'note' => '(ตัวอย่าง) ราคาต่ำกว่าร้านอื่นหลายเท่า',
+                'reporter_id' => $buyer->id,
+            ]);
+        }
     }
 
     private function user(string $email, string $name, array $profile): User

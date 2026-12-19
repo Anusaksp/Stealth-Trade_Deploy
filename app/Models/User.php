@@ -29,6 +29,9 @@ class User extends Authenticatable
         return [
             'email_verified_at' => 'datetime',
             'password' => 'hashed',
+            'shop_held_at' => 'datetime',
+            'listing_suspended_until' => 'datetime',
+            'banned_at' => 'datetime',
         ];
     }
 
@@ -45,6 +48,64 @@ class User extends Authenticatable
     public function items(): HasMany
     {
         return $this->hasMany(Item::class);
+    }
+
+    public function flags(): HasMany
+    {
+        return $this->hasMany(Flag::class, 'seller_id');
+    }
+
+    public function strikes(): HasMany
+    {
+        return $this->hasMany(Strike::class, 'seller_id');
+    }
+
+    /** strike ที่ยังนับอยู่ (ย้อนหลัง strike_window_days วัน) */
+    public function activeStrikeCount(): int
+    {
+        return $this->strikes()
+            ->where('created_at', '>=', now()->subDays(config('proofstock.moderation.strike_window_days')))
+            ->count();
+    }
+
+    public function isBanned(): bool
+    {
+        return $this->banned_at !== null;
+    }
+
+    /** ร้านถูกระงับชั่วคราวระหว่างรอ Supervisor (Flag F2/F4) */
+    public function shopIsHeld(): bool
+    {
+        return $this->shop_held_at !== null;
+    }
+
+    /** สินค้าของร้านนี้แสดงในตลาดได้ไหม */
+    public function shopIsOpen(): bool
+    {
+        return ! $this->isBanned() && ! $this->shopIsHeld();
+    }
+
+    /** ลงขายใหม่ได้ไหม (ไม่แบน ไม่ถูกระงับ และพ้นช่วงห้ามลงขายจาก strike 2) */
+    public function canListItems(): bool
+    {
+        return $this->shopIsOpen()
+            && ($this->listing_suspended_until === null || $this->listing_suspended_until->isPast());
+    }
+
+    /** ข้อความสถานะร้านสำหรับผู้ขายเอง (null = ปกติ) */
+    public function standingNotice(): ?string
+    {
+        if ($this->isBanned()) {
+            return 'บัญชีนี้ถูกแบนถาวรจากการขาย เพราะได้รับ strike ครบ '.config('proofstock.moderation.ban_at').' ครั้ง ดูวิธีอุทธรณ์ในหน้า Policy';
+        }
+        if ($this->shopIsHeld()) {
+            return 'ร้านถูกระงับชั่วคราวระหว่างรอ Supervisor ตรวจสอบ (ภายใน '.config('proofstock.moderation.hold_decide_hours').' ชม.) สินค้าจะไม่แสดงในตลาดจนกว่าจะตรวจเสร็จ';
+        }
+        if (! $this->canListItems()) {
+            return 'ลงขายสินค้าใหม่ได้อีกครั้ง '.$this->listing_suspended_until->timezone('Asia/Bangkok')->format('j/n/Y H:i').' น. (strike ครั้งที่ 2)';
+        }
+
+        return null;
     }
 
     protected $attributes = ['role' => 'user'];

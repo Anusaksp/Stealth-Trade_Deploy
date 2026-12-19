@@ -16,6 +16,8 @@ use App\Http\Controllers\ProofPhotoController;
 use App\Http\Controllers\SellerChallengeController;
 use App\Http\Controllers\SellerController;
 use App\Http\Controllers\Verifier\ProofReviewController;
+use App\Http\Controllers\Supervisor\ModerationController;
+use App\Http\Controllers\ReportController;
 use App\Http\Controllers\WalletController;
 use App\Models\Item;
 use App\Support\Anon;
@@ -155,10 +157,22 @@ Route::middleware('auth')->group(function () {
         Route::get('/proofs', [ProofReviewController::class, 'index'])->name('proofs.index');
         Route::get('/proofs/{proofRequest}', [ProofReviewController::class, 'show'])->name('proofs.show');
         Route::post('/proofs/{proofRequest}/decide', [ProofReviewController::class, 'decide'])->name('proofs.decide');
-        Route::post('/challenges/{challenge}/resolve', [ProofReviewController::class, 'resolveChallenge'])->name('challenges.resolve');
         // ปล่อยผลรอบนี้เลย (ปกติระบบปล่อยเองตอน 09:00 / 21:00)
         Route::post('/release', [ProofReviewController::class, 'release'])->middleware('role:supervisor')->name('proofs.release');
     });
+
+    // Supervisor (คนเท่านั้น): ยืนยัน/ยกเลิก Flag → strike, ตัดสินชาเลนจ์ที่ไม่ผ่าน
+    Route::middleware('role:supervisor')->prefix('supervisor')->name('supervisor.')->group(function () {
+        Route::get('/', [ModerationController::class, 'index'])->name('index');
+        Route::get('/flags/{flag}', [ModerationController::class, 'show'])->name('flags.show');
+        Route::post('/flags/{flag}/decide', [ModerationController::class, 'decide'])->name('flags.decide');
+        Route::post('/challenges/{challenge}/resolve', [ModerationController::class, 'resolveChallenge'])->name('challenges.resolve');
+    });
+
+    // ผู้ซื้อ: รายงานร้านนี้ → Flag เข้าคิว Supervisor
+    Route::post('/items/{item}/report', [ReportController::class, 'store'])
+        ->middleware('throttle:10,60')
+        ->name('items.report');
 
     // Wallet / Point
     Route::get('/wallet', [WalletController::class, 'index'])->name('wallet.index');

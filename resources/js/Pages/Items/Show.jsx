@@ -178,9 +178,77 @@ function ChallengeSheet({ item, challenge, onClose }) {
     );
 }
 
-export default function Show({ item, canManage, related, challenge }) {
+function ReportSheet({ item, report, onClose }) {
+    const { data, setData, post, processing, errors } = useForm({ reason_code: '', note: '' });
+
+    const submit = (e) => {
+        e.preventDefault();
+        post(route('items.report', item.id), { preserveScroll: true, onSuccess: onClose });
+    };
+
+    return (
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center">
+            <div className="absolute inset-0 bg-black/50" onClick={onClose} />
+            <form
+                onSubmit={submit}
+                className="relative w-full sm:max-w-[480px] bg-white rounded-t-3xl sm:rounded-3xl p-6 pb-[max(env(safe-area-inset-bottom),24px)] max-h-[92dvh] overflow-y-auto"
+            >
+                <div className="w-10 h-1 rounded-full bg-[#e2e2e2] mx-auto mb-5 sm:hidden" />
+                <Mono className="text-neutral-500">REPORT</Mono>
+                <div className="text-[22px] font-bold text-neutral-900 leading-tight mt-1">รายงานร้านนี้</div>
+                <p className="text-sm text-neutral-500 mt-1">
+                    Supervisor จะตรวจสอบก่อนลงโทษร้าน · ร้านจะไม่รู้ว่าใครรายงาน
+                </p>
+
+                <div className="mt-4 space-y-2">
+                    {Object.entries(report.reasons).map(([code, label]) => (
+                        <label
+                            key={code}
+                            className={`flex items-center gap-3 rounded-2xl border px-4 py-3 cursor-pointer text-sm ${
+                                data.reason_code === code ? 'border-[#0a0a0a] bg-[#f6f6f6]' : 'border-[#e2e2e2]'
+                            }`}
+                        >
+                            <input
+                                type="radio"
+                                name="reason_code"
+                                value={code}
+                                checked={data.reason_code === code}
+                                onChange={() => setData('reason_code', code)}
+                                className="text-neutral-900 focus:ring-neutral-900"
+                            />
+                            <span className="text-neutral-900">{label}</span>
+                        </label>
+                    ))}
+                </div>
+                {errors.reason_code && <div className="text-sm text-red-600 mt-2">{errors.reason_code}</div>}
+
+                <textarea
+                    value={data.note}
+                    onChange={(e) => setData('note', e.target.value)}
+                    maxLength={500}
+                    rows={3}
+                    placeholder={data.reason_code === 'F5' ? 'อธิบายสิ่งที่พบ (จำเป็น)' : 'รายละเอียดเพิ่มเติม (ไม่บังคับ)'}
+                    className="mt-3 w-full rounded-2xl border-[#e2e2e2] text-sm focus:border-neutral-900 focus:ring-neutral-900"
+                />
+                {errors.note && <div className="text-sm text-red-600 mt-1">{errors.note}</div>}
+                {errors.report && <div className="text-sm text-red-600 mt-2">{errors.report}</div>}
+
+                <div className="grid grid-cols-[1fr_2fr] gap-3 mt-5">
+                    <SecondaryButton type="button" onClick={onClose}>ยกเลิก</SecondaryButton>
+                    <PrimaryButton type="submit" disabled={processing || !data.reason_code}>
+                        {processing ? 'กำลังส่ง...' : 'ส่งรายงาน'}
+                    </PrimaryButton>
+                </div>
+            </form>
+        </div>
+    );
+}
+
+export default function Show({ item, canManage, related, challenge, report }) {
+    const { flash } = usePage().props;
     const [idx, setIdx] = useState(0);
     const [sheet, setSheet] = useState(false);
+    const [reportOpen, setReportOpen] = useState(false);
     const images = item.images ?? [];
     const active = images[idx] ?? images[0];
     const proof = item.proof ?? { status: 'unproven', confidence: 0 };
@@ -309,6 +377,30 @@ export default function Show({ item, canManage, related, challenge }) {
                                 </div>
                             </div>
                         </div>
+
+                        {flash?.success && !canManage && (
+                            <div className="rounded-2xl bg-[#0a0a0a] text-white text-sm px-4 py-3 flex gap-2">
+                                <Icon name="check_circle" size={18} /> {flash.success}
+                            </div>
+                        )}
+
+                        {report?.can_report && (
+                            <div className="text-center">
+                                {report.already ? (
+                                    <span className="text-xs text-neutral-500 inline-flex items-center gap-1">
+                                        <Icon name="flag" size={14} /> คุณรายงานร้านนี้แล้ว · รอ Supervisor ตรวจสอบ
+                                    </span>
+                                ) : (
+                                    <button
+                                        type="button"
+                                        onClick={() => setReportOpen(true)}
+                                        className="text-xs text-neutral-500 underline underline-offset-2 hover:text-neutral-900 inline-flex items-center gap-1"
+                                    >
+                                        <Icon name="flag" size={14} /> รายงานร้านนี้
+                                    </button>
+                                )}
+                            </div>
+                        )}
                     </div>
                 </div>
 
@@ -326,6 +418,7 @@ export default function Show({ item, canManage, related, challenge }) {
             </div>
 
             {sheet && <ChallengeSheet item={item} challenge={challenge} onClose={() => setSheet(false)} />}
+            {reportOpen && report && <ReportSheet item={item} report={report} onClose={() => setReportOpen(false)} />}
         </StealthTradeLayout>
     );
 }

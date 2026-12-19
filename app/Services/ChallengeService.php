@@ -39,7 +39,7 @@ class ChallengeService
         if (! $item->hasActiveProof()) {
             return 'ชาเลนจ์ได้เฉพาะสินค้าที่พิสูจน์แล้ว';
         }
-        if ($item->status !== Item::STATUS_AVAILABLE) {
+        if (! $item->isListed()) {
             return 'สินค้านี้ไม่ได้เปิดขายอยู่';
         }
         if ($this->remainingToday($item, $buyer) === 0) {

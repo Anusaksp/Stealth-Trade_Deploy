@@ -27,7 +27,8 @@ class ItemController extends Controller
     {
         $query = Item::query()
             ->with(['images', 'itemType', 'user.profile', 'pickupAddress'])
-            ->where('status', Item::STATUS_AVAILABLE);
+            // ร้านที่ถูกแบน/ระงับชั่วคราวไม่แสดงในตลาด
+            ->listed();
 
         $search = $request->query('search');
         $itemTypeId = $request->query('item_type_id');
@@ -82,8 +83,12 @@ class ItemController extends Controller
         ]);
     }
 
-    public function create(): Response
+    public function create(): Response|RedirectResponse
     {
+        if ($blocked = $this->listingBlocked()) {
+            return $blocked;
+        }
+
         return Inertia::render('Items/Create', [
             'itemTypes' => ItemType::orderBy('name')->get(),
             'addresses' => auth()->user()->addresses()->latest()->get(),
@@ -92,6 +97,10 @@ class ItemController extends Controller
 
     public function store(StoreItemRequest $request, ImageProcessor $images): RedirectResponse
     {
+        if ($blocked = $this->listingBlocked()) {
+            return $blocked;
+        }
+
         $noDefects = $request->boolean('no_defects');
 
         // re-encode ก่อนเปิด transaction — ถ้ารูปเสีย ไม่ต้องสร้างสินค้าครึ่ง ๆ กลาง ๆ
@@ -156,6 +165,16 @@ class ItemController extends Controller
         return redirect()->route('items.proof.intro', $item)->with('listed', $item->name);
     }
 
+    /** strike 2 (ห้ามลงขาย 7 วัน), ร้านถูกระงับชั่วคราว หรือถูกแบน → ลงขายใหม่ไม่ได้ */
+    private function listingBlocked(): ?RedirectResponse
+    {
+        $user = auth()->user();
+
+        return $user->canListItems()
+            ? null
+            : redirect()->route('account.items')->with('error', $user->standingNotice());
+    }
+
     private function sanitizeOrFail(ImageProcessor $images, ?UploadedFile $file, string $field): string
     {
         try {
@@ -171,11 +190,17 @@ class ItemController extends Controller
         $viewer = auth()->user();
         $isOwner = $viewer && $viewer->id === $item->user_id;
 
+        // สินค้าที่ถูกซ่อนจาก Flag หรือร้านถูกแบน/ระงับ → ผู้ซื้อเปิดไม่ได้ (เจ้าของและทีมหลังบ้านยังเห็น)
+        if (! $isOwner && ! $viewer?->isStaff()
+            && ($item->status === Item::STATUS_HIDDEN || ! $item->user?->shopIsOpen())) {
+            abort(404);
+        }
+
         $related = Item::query()
             ->with(['images', 'itemType', 'user.profile', 'pickupAddress'])
             ->where('user_id', $item->user_id)
             ->where('id', '!=', $item->id)
-            ->where('status', Item::STATUS_AVAILABLE)
+            ->listed()
             ->latest()
             ->limit(4)
             ->get()
@@ -194,6 +219,13 @@ class ItemController extends Controller
 
         $reason = $isOwner ? null : $challenges->ineligibleReason($item, $viewer);
 
+        // ปุ่ม "รายงานร้านนี้" — ผู้ซื้อที่ล็อกอินแล้ว รายงานค้างได้ 1 เรื่องต่อร้าน
+        $reported = $viewer && ! $isOwner && \App\Models\Flag::open()
+            ->where('seller_id', $item->user_id)
+            ->where('reporter_id', $viewer->id)
+            ->where('source', \App\Models\Flag::SOURCE_BUYER)
+            ->exists();
+
         return Inertia::render('Items/Show', [
             'item' => $this->serialize($item, true, $isOwner),
             'canManage' => $isOwner,
@@ -208,6 +240,11 @@ class ItemController extends Controller
                     'status' => $mine->status,
                 ] : null,
                 'response_hours' => Challenge::RESPONSE_HOURS,
+            ],
+            'report' => [
+                'can_report' => (bool) $viewer && ! $isOwner,
+                'already' => $reported,
+                'reasons' => config('proofstock.report_reasons'),
             ],
         ]);
     }
@@ -275,6 +312,10 @@ class ItemController extends Controller
     {
         abort_unless($item->user_id === auth()->id(), 403);
 
+        if ($item->status === Item::STATUS_HIDDEN) {
+            return back()->with('error', 'สินค้านี้ถูกซ่อนเพราะ Flag ที่ Supervisor ยืนยันแล้ว เปลี่ยนสถานะเองไม่ได้');
+        }
+
         $request->validate([
             'status' => ['required', 'in:available,reserved,sold'],
         ]);
@@ -322,6 +363,14 @@ class ItemController extends Controller
             'myItemCount' => (clone $base)->count(),
             'sellingOrders' => $sellingOrders,
             'pendingChallenges' => $pendingChallenges,
+            // สถานะร้าน (strike / ระงับ / แบน) — ผู้ขายเห็นเฉพาะของตัวเอง
+            'standing' => [
+                'notice' => $user->standingNotice(),
+                'active_strikes' => $user->activeStrikeCount(),
+                'can_list' => $user->canListItems(),
+                'window_days' => config('proofstock.moderation.strike_window_days'),
+                'ban_at' => config('proofstock.moderation.ban_at'),
+            ],
             'reviewQueueCount' => $user->canReviewProofs()
                 ? ProofRequest::where('status', ProofRequest::STATUS_SUBMITTED)->count()
                 : null,

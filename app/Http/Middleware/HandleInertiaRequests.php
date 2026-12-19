@@ -50,20 +50,24 @@ class HandleInertiaRequests extends Middleware
         ];
     }
 
-    /** @return array{role: string, queue: int, release_pending: int} */
+    /** @return array{role: string, queue: int, moderation: int, release_pending: int} */
     public static function staffMenu(\App\Models\User $user): array
     {
-        $reviews = $user->canReviewProofs();
+        $supervisor = $user->isSupervisor();
 
         return [
             'role' => $user->roleName(),
-            // งานรอคน: proof ที่ระบบส่งมาให้ตรวจ + ชาเลนจ์ไม่ผ่านที่ป้ายถูกพัก
-            'queue' => $reviews
+            // งานรอ Stock Verifier: proof ที่ระบบส่งมาให้คนตรวจ
+            'queue' => $user->canReviewProofs()
                 ? \App\Models\ProofRequest::where('status', \App\Models\ProofRequest::STATUS_SUBMITTED)->count()
+                : 0,
+            // งานรอ Supervisor: Flag ที่ยังไม่ตัดสิน + ชาเลนจ์ไม่ผ่านที่ป้ายถูกพัก
+            'moderation' => $supervisor
+                ? \App\Models\Flag::open()->count()
                     + \App\Models\Challenge::where('status', \App\Models\Challenge::STATUS_FAILED)
                         ->whereHas('item', fn ($q) => $q->whereNotNull('proof_suspended_at'))->count()
                 : 0,
-            'release_pending' => $user->isSupervisor()
+            'release_pending' => $supervisor
                 ? \App\Models\ProofRequest::whereIn('status', \App\Models\ProofRequest::RELEASABLE_STATUSES)->whereNull('released_at')->count()
                 : 0,
         ];

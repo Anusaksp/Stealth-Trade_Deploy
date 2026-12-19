@@ -17,7 +17,7 @@ class SellerController extends Controller
         $items = Item::query()
             ->with(['images', 'itemType'])
             ->where('user_id', $user->id)
-            ->where('status', Item::STATUS_AVAILABLE)
+            ->listed()
             ->latest()
             ->paginate(12)
             ->through(fn (Item $item) => [
@@ -30,7 +30,7 @@ class SellerController extends Controller
 
         $itemCount = Item::query()
             ->where('user_id', $user->id)
-            ->where('status', Item::STATUS_AVAILABLE)
+            ->listed()
             ->count();
 
         return Inertia::render('Sellers/Show', [

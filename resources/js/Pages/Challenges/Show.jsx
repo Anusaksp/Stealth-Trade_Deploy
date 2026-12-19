@@ -95,7 +95,7 @@ function Waiting({ challenge, responseHours, justSent }) {
 
 const OTHER = {
     expired: { icon: 'timer_off', title: 'หมดเวลา', desc: 'ผู้ขายไม่ตอบภายในเวลา ชาเลนจ์หมดอายุ · คุณได้สิทธิ์ชาเลนจ์คืน' },
-    failed: { icon: 'report', title: 'ไม่ผ่าน', desc: 'ระบบตรวจไม่ผ่าน ส่งต่อให้ผู้ตรวจดู · ระหว่างนี้ซ่อนป้ายพิสูจน์ของสินค้านี้' },
+    failed: { icon: 'report', title: 'ไม่ผ่าน', desc: 'ระบบตรวจไม่ผ่าน ส่งต่อให้ Supervisor ดู · ระหว่างนี้ซ่อนป้ายพิสูจน์ของสินค้านี้' },
     withdrawn: { icon: 'inventory', title: 'ผู้ขายแจ้งว่าไม่มีของแล้ว', desc: 'ประกาศนี้ถูกปิดอัตโนมัติ' },
 };
 

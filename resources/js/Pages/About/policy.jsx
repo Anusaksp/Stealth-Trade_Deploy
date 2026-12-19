@@ -122,6 +122,27 @@ export default function Privacy() {
                     </p>
                 </div>
 
+                <div className="privacy-section" id="strike">
+                    <h2>5. Flag, strike และการอุทธรณ์ (Proof Stock)</h2>
+                    <p style={{ color: '#555', marginBottom: '1rem' }}>
+                        <strong>ตีกลับ</strong> คือ proof ส่งไม่ครบหรือไม่ชัด ถ่ายใหม่ได้และไม่นับเป็นโทษ ส่วน <strong>Flag</strong> คือสงสัยว่าตั้งใจโกง
+                        Flag มาจาก Stock Verifier, ผู้ซื้อที่กด "รายงานร้านนี้" หรือระบบเมื่อร้านถูกตีกลับ 5 ครั้งใน 7 วัน
+                        ทุก Flag ต้องให้ Supervisor (คนเท่านั้น) ยืนยันก่อนจึงนับเป็น strike
+                    </p>
+                    <ul className="privacy-list">
+                        <li><strong>Strike 1:</strong> แจ้งเตือนในแอป และซ่อนสินค้าที่ถูก Flag</li>
+                        <li><strong>Strike 2:</strong> ห้ามลงขายสินค้าใหม่ 7 วัน และถอดป้าย Proof ทุกชิ้น ต้อง proof ใหม่</li>
+                        <li><strong>Strike 3:</strong> แบนถาวรจากการขาย</li>
+                        <li><strong>Flag F2 (ราคาผิดปกติมาก) หรือ F4 (สินค้าต้องห้าม) จาก Stock Verifier:</strong> ระงับร้านชั่วคราวทันทีระหว่างรอ Supervisor ตัดสินภายใน 48 ชั่วโมง</li>
+                        <li>strike นับย้อนหลัง 180 วัน strike ที่เก่ากว่านั้นไม่นับรวม</li>
+                    </ul>
+                    <p style={{ color: '#555', marginTop: '1rem' }}>
+                        <strong>การอุทธรณ์:</strong> ผู้ขายอุทธรณ์ได้ 1 ครั้งต่อ strike ภายใน 7 วันนับจากวันที่ได้รับแจ้ง โดยติดต่อทีมงาน
+                        ผู้พิจารณาอุทธรณ์ต้องเป็น Supervisor คนละคนกับผู้ยืนยัน Flag ครั้งแรก
+                        (ในเดโมของโครงงานอาจมี Supervisor คนเดียว ระบบจริงต้องแยกผู้พิจารณาเสมอ) ระบบอุทธรณ์ในแอปจะเพิ่มในเฟสถัดไป
+                    </p>
+                </div>
+
             </div>
         </StealthTradeLayout>
     );

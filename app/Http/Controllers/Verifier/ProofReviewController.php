@@ -4,10 +4,7 @@ namespace App\Http\Controllers\Verifier;
 
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\ProofController;
-use App\Models\Challenge;
-use App\Models\Item;
 use App\Models\ProofRequest;
-use App\Notifications\StealthNotice;
 use App\Services\StockVerifier;
 use App\Support\Angles;
 use App\Support\Anon;
@@ -38,26 +35,9 @@ class ProofReviewController extends Controller
             ->get()
             ->map(fn (ProofRequest $r) => $this->summary($r));
 
-        // ชาเลนจ์ไม่ผ่าน → ป้ายถูกพักไว้ รอตัดสิน (ไม่ส่งข้อมูลผู้ซื้อ)
-        $failed = Challenge::with('item')
-            ->where('status', Challenge::STATUS_FAILED)
-            ->whereHas('item', fn ($q) => $q->whereNotNull('proof_suspended_at'))
-            ->latest('responded_at')
-            ->get()
-            ->map(fn (Challenge $c) => [
-                'id' => $c->id,
-                'label' => $c->label(),
-                'item_name' => $c->item?->name,
-                'seller_code' => Anon::sellerCode($c->seller_id),
-                'responded_at' => $c->responded_at?->toISOString(),
-                'angles' => Angles::describe($c->angles),
-                'photos' => ProofController::photoMap($c),
-            ]);
-
         return Inertia::render('Verifier/Proofs/Index', [
             'queue' => $queue,
             'recent' => $recent,
-            'failedChallenges' => $failed,
             'release' => [
                 'pending' => $verifier->pendingRelease()->count(),
                 'times' => config('proofstock.verifier.release_times'),
@@ -171,33 +151,6 @@ class ProofReviewController extends Controller
         $count = $verifier->releaseDue();
 
         return back()->with('success', $count ? "ปล่อยผลแล้ว {$count} รายการ" : 'ไม่มีผลที่รอปล่อย');
-    }
-
-    /** ชาเลนจ์ไม่ผ่าน: คืนป้าย หรือ ถอนป้าย */
-    public function resolveChallenge(Request $request, Challenge $challenge): RedirectResponse
-    {
-        $data = $request->validate(['action' => ['required', 'in:restore,revoke']]);
-        $item = $challenge->item;
-        abort_unless($item, 404);
-
-        if ($data['action'] === 'restore') {
-            $item->update(['proof_suspended_at' => null]);
-        } else {
-            $item->update([
-                'proof_status' => Item::PROOF_REVOKED,
-                'proof_confidence' => null,
-                'proof_suspended_at' => null,
-            ]);
-            $item->user?->notify(new StealthNotice(
-                'proof_revoked',
-                'ป้ายพิสูจน์ของ "'.$item->name.'" ถูกถอน · พิสูจน์ใหม่ได้',
-                route('items.proof.intro', $item, false),
-                null,
-                $item->id,
-            ));
-        }
-
-        return back()->with('success', 'บันทึกแล้ว');
     }
 
     private function summary(ProofRequest $r): array

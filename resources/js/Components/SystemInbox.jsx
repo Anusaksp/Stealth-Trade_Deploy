@@ -16,12 +16,15 @@ const KIND_ICON = {
     challenge_result: 'task_alt',
     proof_reviewed: 'verified_user',
     proof_revoked: 'gpp_bad',
+    strike: 'gavel',
+    shop_held: 'pause_circle',
+    flag_dismissed: 'task_alt',
 };
 
 const SENT_STATUS = {
     pending: { text: 'รอผู้ขายตอบ', icon: 'hourglass_top' },
     passed: { text: 'ผ่าน · ผู้ขายยังมีของ', icon: 'task_alt', strong: true },
-    failed: { text: 'ไม่ผ่าน · ส่งให้ผู้ตรวจดู', icon: 'report' },
+    failed: { text: 'ไม่ผ่าน · ส่งให้ Supervisor ดู', icon: 'report' },
     expired: { text: 'หมดเวลา · ได้สิทธิ์คืน', icon: 'timer_off' },
     withdrawn: { text: 'ผู้ขายแจ้งไม่มีของ · ปิดประกาศ', icon: 'inventory' },
 };
@@ -29,7 +32,7 @@ const SENT_STATUS = {
 const RECEIVED_STATUS = {
     pending: { text: 'ต้องตอบ', icon: 'photo_camera', strong: true },
     passed: { text: 'ตอบแล้ว · ผ่าน', icon: 'task_alt' },
-    failed: { text: 'ไม่ผ่าน · รอผู้ตรวจ', icon: 'report' },
+    failed: { text: 'ไม่ผ่าน · รอ Supervisor', icon: 'report' },
     expired: { text: 'ไม่ได้ตอบ · นับพลาด 1 ครั้ง', icon: 'timer_off' },
     withdrawn: { text: 'ปิดประกาศแล้ว', icon: 'inventory' },
 };

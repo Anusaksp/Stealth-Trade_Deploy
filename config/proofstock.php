@@ -63,4 +63,32 @@ return [
         'doubtful' => 'มีจุดน่าสงสัยแต่ยังไม่ถึงขั้น Flag',
         'other' => 'อื่น ๆ',
     ],
+
+    // ข้อ 3: Flag, Supervisor และ strike
+    'moderation' => [
+        // นับ strike ย้อนหลังกี่วัน
+        'strike_window_days' => 180,
+        // strike ครั้งที่ 2 → ห้ามลงขายใหม่กี่วัน
+        'suspend_listing_days' => 7,
+        // strike ครบเท่านี้ → แบนถาวร
+        'ban_at' => 3,
+        // Flag เหตุผลเหล่านี้จาก Stock Verifier → ระงับร้านทันทีระหว่างรอ Supervisor
+        'hold_shop_reasons' => ['F2', 'F4'],
+        // Supervisor ควรตัดสินเรื่องที่ระงับร้านภายในกี่ชั่วโมง (แสดงในคิว)
+        'hold_decide_hours' => 48,
+        // ถูกตีกลับครบกี่ครั้งในกี่วัน → Flag อัตโนมัติ (สัญญาณสแปม)
+        'auto_flag_returns' => 5,
+        'auto_flag_days' => 7,
+        // Verifier override เกินกี่ % ของงาน → Supervisor เห็นคำเตือน
+        'override_warn_percent' => 20,
+    ],
+
+    // เหตุผลที่ผู้ซื้อเลือกตอนกด "รายงานร้านนี้" (ใช้รหัส F เดียวกับ Flag)
+    'report_reasons' => [
+        'F1' => 'ของไม่ตรงกับประเภทหรือประกาศ',
+        'F2' => 'ราคาผิดปกติมาก',
+        'F3' => 'รูปซ้ำกับร้านอื่น',
+        'F4' => 'สินค้าต้องห้าม',
+        'F5' => 'อื่น ๆ',
+    ],
 ];

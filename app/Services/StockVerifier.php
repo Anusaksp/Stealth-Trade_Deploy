@@ -25,6 +25,8 @@ class StockVerifier
 {
     public const FACTORS = ['photos', 'watermark', 'quality', 'match', 'history'];
 
+    public function __construct(private Moderation $moderation) {}
+
     /**
      * คำนวณคะแนน 5 ปัจจัย
      *
@@ -187,6 +189,13 @@ class StockVerifier
                 $data['decision'] === 'approve' ? ($data['override_reason'] ?? null) : ($data['reason_code'] ?? null),
                 $note,
             );
+
+            // Flag → เข้าคิว Supervisor (F2/F4 ระงับร้านทันที), ตีกลับถี่ → Flag อัตโนมัติ
+            if ($status === ProofRequest::STATUS_FLAGGED) {
+                $this->moderation->flagFromProof($req, $actor, $data['reason_code'], $note);
+            } elseif ($status === ProofRequest::STATUS_RETURNED && $req->seller) {
+                $this->moderation->checkReturnSpike($req->seller);
+            }
         });
 
         return $req->refresh();

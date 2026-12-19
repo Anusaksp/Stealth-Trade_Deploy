@@ -19,6 +19,8 @@ class Item extends Model
     public const STATUS_DELETED = 'deleted';
     /** ผู้ขายแจ้งว่าไม่มีของแล้ว (จากชาเลนจ์) */
     public const STATUS_CLOSED = 'closed';
+    /** ถูกซ่อนเพราะ Flag ที่ Supervisor ยืนยันแล้ว (ผู้ขายเปิดเองไม่ได้) */
+    public const STATUS_HIDDEN = 'hidden';
 
     public const PROOF_UNPROVEN = 'unproven';
     public const PROOF_PENDING = 'pending';
@@ -139,6 +141,18 @@ class Item extends Model
             'CASE WHEN proof_status = ? AND proof_suspended_at IS NULL THEN COALESCE(proof_confidence, 0) ELSE -1 END DESC',
             [self::PROOF_PROOFED],
         );
+    }
+
+    /** สินค้าที่ผู้ซื้อเห็นในตลาด: เปิดขายอยู่ และร้านไม่ถูกแบน/ระงับชั่วคราว */
+    public function scopeListed(Builder $query): Builder
+    {
+        return $query->where('items.status', self::STATUS_AVAILABLE)
+            ->whereHas('user', fn (Builder $q) => $q->whereNull('banned_at')->whereNull('shop_held_at'));
+    }
+
+    public function isListed(): bool
+    {
+        return $this->status === self::STATUS_AVAILABLE && (bool) $this->user?->shopIsOpen();
     }
 
     public function coverImage(): ?ItemImage

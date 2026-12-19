@@ -52,6 +52,14 @@ class ProofController extends Controller
 
         $draft = $this->currentDraft($item);
 
+        // ถูกแบน หรือสินค้าถูกซ่อนจาก Flag → พิสูจน์ใหม่ไม่ได้
+        if ($request->user()->isBanned() || $item->status === Item::STATUS_HIDDEN) {
+            return redirect()->route('items.proof.intro', $item)
+                ->with('error', $request->user()->isBanned()
+                    ? $request->user()->standingNotice()
+                    : 'สินค้านี้ถูกซ่อนเพราะ Flag ที่ Supervisor ยืนยันแล้ว พิสูจน์ใหม่ไม่ได้');
+        }
+
         if (! $draft) {
             if (! $item->canStartProof()) {
                 return redirect()->route('items.proof.intro', $item)

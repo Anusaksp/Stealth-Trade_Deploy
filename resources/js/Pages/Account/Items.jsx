@@ -1,4 +1,4 @@
-import { Head, Link, useForm } from '@inertiajs/react';
+import { Head, Link, useForm, usePage } from '@inertiajs/react';
 import { useState } from 'react';
 import StealthTradeLayout from '@/Layouts/StealthTradeLayout';
 import MarketHeader from '@/Components/MarketHeader';
@@ -13,6 +13,7 @@ const STATUS_LABEL = {
     reserved: { text: 'จองแล้ว', cls: 'bg-amber-50 text-amber-700' },
     sold: { text: 'ขายแล้ว', cls: 'bg-neutral-900 text-white' },
     closed: { text: 'ปิดประกาศ', cls: 'bg-neutral-100 text-neutral-500' },
+    hidden: { text: 'ถูกซ่อน (Flag)', cls: 'bg-red-50 text-red-700' },
 };
 
 const PROOF_TABS = [
@@ -182,7 +183,25 @@ function SellingOrderRow({ order }) {
     );
 }
 
-export default function Items({ items, counts, myItemCount, sellingOrders, pendingChallenges = [], reviewQueueCount = null, unprovenCount = 0 }) {
+function StandingCard({ standing }) {
+    if (!standing || (!standing.notice && standing.active_strikes === 0)) return null;
+
+    return (
+        <div className={`rounded-2xl p-4 mb-3 flex gap-3 ${standing.notice ? 'bg-[#0a0a0a] text-white' : 'bg-white border border-neutral-200'}`}>
+            <Icon name={standing.notice ? 'gavel' : 'info'} size={22} className="shrink-0" />
+            <div className="text-sm">
+                {standing.notice && <div className="font-semibold">{standing.notice}</div>}
+                <div className={standing.notice ? 'text-white/70 mt-0.5' : 'text-neutral-600'}>
+                    strike ที่นับอยู่ {standing.active_strikes}/{standing.ban_at} (นับย้อนหลัง {standing.window_days} วัน) ·{' '}
+                    <Link href="/about/policy" className="underline underline-offset-2">อ่าน Policy และวิธีอุทธรณ์</Link>
+                </div>
+            </div>
+        </div>
+    );
+}
+
+export default function Items({ items, counts, myItemCount, sellingOrders, pendingChallenges = [], reviewQueueCount = null, unprovenCount = 0, standing = null }) {
+    const { flash } = usePage().props;
     const list = items?.data ?? [];
     const [tab, setTab] = useState('items');
     const [filter, setFilter] = useState('all');
@@ -203,6 +222,14 @@ export default function Items({ items, counts, myItemCount, sellingOrders, pendi
 
             <div className="mx-auto w-full max-w-6xl px-4 py-6">
                 <MarketHeader active="mine" myItemCount={myItemCount} />
+
+                {flash?.error && (
+                    <div className="rounded-2xl bg-red-50 text-red-700 text-sm px-4 py-3 mb-3 flex gap-2">
+                        <Icon name="error" size={18} /> {flash.error}
+                    </div>
+                )}
+
+                <StandingCard standing={standing} />
 
                 {reviewQueueCount !== null && (
                     <Link

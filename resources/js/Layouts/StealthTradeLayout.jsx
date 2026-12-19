@@ -17,7 +17,7 @@ export default function StealthTradeLayout({ children }) {
     const [lang, setLang] = useState('TH');
     const [menuOpen, setMenuOpen] = useState(false);
 
-    const isMarketplace = ['/market', '/sell', '/items', '/account', '/sellers', '/conversations', '/wallet', '/checkout', '/orders', '/stealth-dashboard', '/challenges', '/seller/', '/admin', '/verifier'].some((p) => url.startsWith(p));
+    const isMarketplace = ['/market', '/sell', '/items', '/account', '/sellers', '/conversations', '/wallet', '/checkout', '/orders', '/stealth-dashboard', '/challenges', '/seller/', '/admin', '/verifier', '/supervisor'].some((p) => url.startsWith(p));
 
     return (
         <LangContext.Provider value={{ lang, setLang }}>
@@ -72,7 +72,7 @@ export default function StealthTradeLayout({ children }) {
                                             )}
                                         </button>
                                         {/* ผู้ตรวจ: มีงานรอตรวจ → จุดบนรูปโปรไฟล์ */}
-                                        {staff?.queue > 0 && (
+                                        {(staff?.queue > 0 || staff?.moderation > 0) && (
                                             <span className="pointer-events-none absolute -top-0.5 -right-0.5 w-3 h-3 rounded-full bg-neutral-900 ring-2 ring-white" />
                                         )}
 
@@ -109,6 +109,17 @@ export default function StealthTradeLayout({ children }) {
                                                                     </span>
                                                                 )}
                                                             </Link>
+                                                            {staff.role === 'supervisor' && (
+                                                                <Link href={route('supervisor.index')} className="flex items-center gap-2.5 px-4 py-2 text-sm text-neutral-700 hover:bg-neutral-50">
+                                                                    <span className="material-symbols-outlined text-[18px]">flag</span>
+                                                                    <span className="flex-1">คิว Supervisor</span>
+                                                                    {staff.moderation > 0 && (
+                                                                        <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-neutral-900 text-white text-[11px] font-bold leading-5 text-center">
+                                                                            {staff.moderation}
+                                                                        </span>
+                                                                    )}
+                                                                </Link>
+                                                            )}
                                                         </>
                                                     )}
                                                     <div className="border-t border-neutral-100 my-1.5" />

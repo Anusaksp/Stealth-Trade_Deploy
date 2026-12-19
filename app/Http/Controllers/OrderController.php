@@ -12,7 +12,7 @@ use Inertia\Response;
 
 class OrderController extends Controller
 {
-    public function checkout(Item $item): Response
+    public function checkout(Item $item): Response|RedirectResponse
     {
         $item->load(['images', 'user.profile']);
 
@@ -22,7 +22,7 @@ class OrderController extends Controller
             return redirect()->route('items.show', $item);
         }
 
-        if ($item->status !== Item::STATUS_AVAILABLE) {
+        if (! $item->isListed()) {
             return redirect()->route('items.show', $item);
         }
 
@@ -49,7 +49,7 @@ class OrderController extends Controller
         $item = Item::with('images')->findOrFail($data['item_id']);
 
         abort_if($item->user_id === auth()->id(), 403, 'ไม่สามารถซื้อสินค้าของตัวเองได้');
-        abort_if($item->status !== Item::STATUS_AVAILABLE, 422, 'สินค้าไม่พร้อมขาย');
+        abort_if(! $item->isListed(), 422, 'สินค้าไม่พร้อมขาย');
 
         $address = Address::findOrFail($data['address_id']);
         abort_unless($address->user_id === auth()->id(), 403);
