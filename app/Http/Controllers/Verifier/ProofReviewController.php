@@ -177,8 +177,9 @@ class ProofReviewController extends Controller
     {
         return [
             ProofRequest::REVIEW_LOW_SCORE => 'คะแนนต่ำกว่า '.config('proofstock.verifier.human_review_below'),
-            ProofRequest::REVIEW_NEW_SELLER => 'ร้านใหม่ ('.config('proofstock.verifier.new_seller_reviews').' proof แรก)',
-            ProofRequest::REVIEW_RANDOM => 'สุ่มตรวจ '.config('proofstock.verifier.random_sample_percent').'%',
+            ProofRequest::REVIEW_WATERMARK => 'รหัสลายน้ำไม่ตรง',
+            ProofRequest::REVIEW_NEW_SELLER => 'ร้านใหม่ (กฎเดิม)',
+            ProofRequest::REVIEW_RANDOM => 'สุ่มตรวจ (กฎเดิม)',
         ];
     }
 }

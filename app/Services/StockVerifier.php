@@ -91,7 +91,7 @@ class StockVerifier
     public function onSubmit(ProofRequest $req): ProofRequest
     {
         $assessment = $this->assess($req);
-        $reason = $this->humanReviewReason($req, $assessment['score']);
+        $reason = $this->humanReviewReason($assessment);
 
         DB::transaction(function () use ($req, $assessment, $reason) {
             $req->update([
@@ -116,25 +116,20 @@ class StockVerifier
         return $req->refresh();
     }
 
-    /** null = ระบบตัดสินเองได้ */
-    public function humanReviewReason(ProofRequest $req, int $score): ?string
+    /**
+     * null = ระบบตัดสินเองได้
+     * ตรวจทุกชิ้นอัตโนมัติ ส่งให้คนตรวจเฉพาะเคสผิดปกติ: คะแนนต่ำ หรือมีรูปที่รหัสลายน้ำไม่ตรง
+     *
+     * @param  array{score: int, inputs: array<string, mixed>}  $assessment
+     */
+    public function humanReviewReason(array $assessment): ?string
     {
-        $cfg = config('proofstock.verifier');
-
-        if ($score < $cfg['human_review_below']) {
+        if ($assessment['score'] < config('proofstock.verifier.human_review_below')) {
             return ProofRequest::REVIEW_LOW_SCORE;
         }
 
-        $earlier = ProofRequest::where('seller_id', $req->seller_id)
-            ->where('id', '!=', $req->id)
-            ->whereNotNull('submitted_at')
-            ->count();
-        if ($earlier < $cfg['new_seller_reviews']) {
-            return ProofRequest::REVIEW_NEW_SELLER;
-        }
-
-        if (random_int(1, 100) <= $cfg['random_sample_percent']) {
-            return ProofRequest::REVIEW_RANDOM;
+        if (($assessment['inputs']['watermark_ratio'] ?? 0) < 1) {
+            return ProofRequest::REVIEW_WATERMARK;
         }
 
         return null;

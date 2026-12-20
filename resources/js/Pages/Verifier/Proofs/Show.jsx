@@ -32,6 +32,7 @@ const MATCH = [
 
 const REVIEW_REASON = {
     low_score: 'ส่งมาเพราะคะแนนระบบต่ำ',
+    watermark: 'ส่งมาเพราะมีรูปที่รหัสลายน้ำไม่ตรง',
     new_seller: 'ส่งมาเพราะเป็น proof แรก ๆ ของร้าน',
     random_sample: 'ส่งมาเพราะถูกสุ่มตรวจ',
 };

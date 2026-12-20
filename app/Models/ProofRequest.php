@@ -29,6 +29,8 @@ class ProofRequest extends Model
     public const RELEASABLE_STATUSES = [self::STATUS_APPROVED, self::STATUS_RETURNED, self::STATUS_FLAGGED];
 
     public const REVIEW_LOW_SCORE = 'low_score';
+    public const REVIEW_WATERMARK = 'watermark';
+    // เลิกใช้แล้ว (20 ธ.ค. 69: ไม่สุ่ม ไม่บังคับตรวจร้านใหม่) เก็บไว้ให้คำขอเก่ายังแสดงเหตุผลได้
     public const REVIEW_NEW_SELLER = 'new_seller';
     public const REVIEW_RANDOM = 'random_sample';
 

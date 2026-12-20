@@ -88,7 +88,6 @@ class StockVerifierTest extends TestCase
 
     public function test_good_proof_from_established_seller_is_auto_approved_but_released_later(): void
     {
-        config(['proofstock.verifier.random_sample_percent' => 0]);
         $seller = $this->seller();
         $this->history($seller, 3);
         $req = $this->submitted($seller, 4, 0.85);
@@ -113,23 +112,30 @@ class StockVerifierTest extends TestCase
         $this->assertSame(1, $seller->notifications()->count());
     }
 
-    public function test_routing_to_humans(): void
+    public function test_routing_to_humans_only_for_abnormal_cases(): void
     {
-        config(['proofstock.verifier.random_sample_percent' => 0]);
         $verifier = app(StockVerifier::class);
 
-        // คะแนนต่ำ
+        // คะแนนต่ำ → คนตรวจ
         $seller = $this->seller();
         $this->history($seller, 3);
         $this->assertSame(ProofRequest::REVIEW_LOW_SCORE, $verifier->onSubmit($this->submitted($seller, 2, 0.2))->review_reason);
 
-        // ร้านใหม่: 3 proof แรกคนตรวจเสมอ แม้คะแนนดี
-        $fresh = $this->seller();
-        $this->assertSame(ProofRequest::REVIEW_NEW_SELLER, $verifier->onSubmit($this->submitted($fresh, 6, 1.0))->review_reason);
+        // มีรูปที่รหัสลายน้ำไม่ตรง แม้คะแนนรวมยังผ่าน → คนตรวจ
+        $req = $this->submitted($seller, 6, 1.0);
+        $req->photos()->first()->update(['watermark_code' => 'ST-XXXX-99']);
+        $this->assertSame(ProofRequest::REVIEW_WATERMARK, $verifier->onSubmit($req)->review_reason);
 
-        // สุ่มตรวจ
-        config(['proofstock.verifier.random_sample_percent' => 100]);
-        $this->assertSame(ProofRequest::REVIEW_RANDOM, $verifier->onSubmit($this->submitted($seller, 6, 1.0))->review_reason);
+        // ร้านใหม่ คะแนนดี ลายน้ำครบ → ระบบตัดสินเอง ไม่บังคับให้คนตรวจ
+        $fresh = $this->seller();
+        $req = $verifier->onSubmit($this->submitted($fresh, 6, 1.0));
+        $this->assertNull($req->review_reason);
+        $this->assertSame(ProofRequest::STATUS_APPROVED, $req->status);
+
+        // ไม่มีการสุ่ม: ส่งเคสปกติซ้ำหลายครั้งก็ไม่มีชิ้นไหนถูกส่งให้คน
+        foreach (range(1, 30) as $i) {
+            $this->assertNull($verifier->onSubmit($this->submitted($seller, 6, 1.0))->review_reason);
+        }
     }
 
     public function test_override_needs_reason_and_big_override_needs_note(): void
@@ -215,7 +221,6 @@ class StockVerifierTest extends TestCase
 
     public function test_seller_never_sees_score_or_decision_before_release(): void
     {
-        config(['proofstock.verifier.random_sample_percent' => 0]);
         $seller = $this->seller();
         $this->history($seller, 3);
         $req = $this->submitted($seller, 4, 0.85);
@@ -235,7 +240,6 @@ class StockVerifierTest extends TestCase
 
     public function test_only_supervisor_can_release_early(): void
     {
-        config(['proofstock.verifier.random_sample_percent' => 0]);
         $seller = $this->seller();
         $this->history($seller, 3);
         $req = $this->submitted($seller, 4, 0.85);

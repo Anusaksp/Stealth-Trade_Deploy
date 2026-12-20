@@ -187,6 +187,7 @@ class DashboardController extends Controller
     {
         return match ($code) {
             ProofRequest::REVIEW_LOW_SCORE => 'คะแนนอัตโนมัติต่ำ → รอคนตรวจ',
+            ProofRequest::REVIEW_WATERMARK => 'รหัสลายน้ำไม่ตรง → รอคนตรวจ',
             ProofRequest::REVIEW_NEW_SELLER => 'ร้านใหม่ → รอคนตรวจ',
             ProofRequest::REVIEW_RANDOM => 'สุ่มตรวจ → รอคนตรวจ',
             default => null,
