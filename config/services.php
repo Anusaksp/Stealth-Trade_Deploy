@@ -24,6 +24,14 @@ return [
         'redirect' => env('GOOGLE_REDIRECT_URI'),
     ],
 
+    // ตรวจรูปพิสูจน์สินค้า ถ้าไม่มี key ทุกคำขอจะเข้าคิวแอดมิน
+    'gemini' => [
+        'key' => env('GEMINI_API_KEY'),
+        'model' => env('GEMINI_MODEL', 'gemini-3.8-flash'),
+        // ใช้เมื่อรุ่นหลักคนแน่นหรือโควตาหมด คั่นด้วยจุลภาคได้หลายรุ่น
+        'fallback' => array_filter(array_map('trim', explode(',', env('GEMINI_FALLBACK_MODELS', 'gemini-3.5-flash,gemini-3.5-flash-lite')))),
+    ],
+
     'resend' => [
         'key' => env('RESEND_API_KEY'),
     ],

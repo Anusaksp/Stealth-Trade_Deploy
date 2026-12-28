@@ -2,6 +2,9 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Challenge;
+use App\Models\Order;
+use App\Support\PhotoStore;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
@@ -14,6 +17,11 @@ class AccountController extends Controller
     {
         return Inertia::render('Account/Profile', [
             'profile' => auth()->user()->profile,
+            'summary' => [
+                'orders' => Order::where('buyer_id', auth()->id())->count(),
+                'challenges' => array_sum(array_map(fn ($kind) => Challenge::used(auth()->id(), $kind), array_keys(Challenge::LIMITS))),
+                'challengeLimit' => array_sum(Challenge::LIMITS),
+            ],
         ]);
     }
 
@@ -34,7 +42,7 @@ class AccountController extends Controller
             if (auth()->user()->profile?->avatar_path) {
                 Storage::delete(auth()->user()->profile->avatar_path);
             }
-            $attributes['avatar_path'] = $request->file('avatar')->store('avatars');
+            $attributes['avatar_path'] = PhotoStore::store($request->file('avatar'), 'avatars');
         }
 
         auth()->user()->profile()->updateOrCreate(

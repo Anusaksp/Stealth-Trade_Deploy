@@ -2,43 +2,25 @@
 
 use App\Http\Controllers\AccountController;
 use App\Http\Controllers\AddressController;
+use App\Http\Controllers\Admin\LoginController as AdminLoginController;
+use App\Http\Controllers\Admin\ProofReviewController;
+use App\Http\Controllers\Admin\ReportController;
+use App\Http\Controllers\Admin\ShippingController;
+use App\Http\Controllers\ChallengeController;
 use App\Http\Controllers\ChatController;
 use App\Http\Controllers\GoogleLoginController;
 use App\Http\Controllers\ItemController;
+use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\OrderController;
 use App\Http\Controllers\ProfileController;
+use App\Http\Controllers\ProofController;
 use App\Http\Controllers\SellerController;
 use App\Http\Controllers\WalletController;
-use App\Models\Item;
-use Illuminate\Foundation\Application;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Storage;
 use Inertia\Inertia;
 
-Route::get('/', function () {
-    $featuredItems = Item::query()
-        ->with(['images', 'itemType', 'user.profile'])
-        ->where('status', Item::STATUS_AVAILABLE)
-        ->latest()
-        ->limit(8)
-        ->get()
-        ->map(fn (Item $item) => [
-            'id' => $item->id,
-            'name' => $item->name,
-            'price' => $item->price,
-            'item_type' => $item->itemType?->name,
-            'seller_name' => $item->user?->profile?->display_name ?: $item->user?->name,
-            'cover_image' => $item->images->first()?->path,
-        ]);
-
-    return Inertia::render('Homepage', [
-        'canLogin' => Route::has('login'),
-        'canRegister' => Route::has('register'),
-        'laravelVersion' => Application::VERSION,
-        'phpVersion' => PHP_VERSION,
-        'featuredItems' => $featuredItems,
-    ]);
-});
+Route::get('/', [ItemController::class, 'home'])->name('home');
 
 Route::get('/stealth-dashboard', function () {
     return Inertia::render('Stealth-Trade/Dashboard');
@@ -78,7 +60,8 @@ Route::get('/sellers/{user}', [SellerController::class, 'show'])->name('sellers.
 
 // สตรีมรูปจาก storage (รองรับ R2 ที่เป็น private bucket)
 Route::get('/images/{path}', function (string $path) {
-    abort_unless(Storage::exists($path), 404);
+    // เฉพาะรูปสาธารณะ รูปพิสูจน์/ชาเลนจ์ต้องผ่าน proof-photos.show ที่ตรวจสิทธิ์
+    abort_unless(preg_match('#^(items|avatars)/[\w.\-]+$#', $path) && Storage::exists($path), 404);
     return Storage::response($path);
 })->where('path', '.*')->name('images.show');
 
@@ -89,6 +72,31 @@ Route::middleware('auth')->group(function () {
     Route::get('/items/{item}/edit', [ItemController::class, 'edit'])->name('items.edit');
     Route::post('/items/{item}', [ItemController::class, 'update'])->name('items.update');
     Route::delete('/items/{item}', [ItemController::class, 'destroy'])->name('items.destroy');
+
+    Route::post('/items/{item}/report', [ItemController::class, 'report'])->middleware('throttle:5,60')->name('items.report');
+
+    // พิสูจน์สินค้า (ผู้ขาย)
+    Route::get('/items/{item}/proof', [ProofController::class, 'show'])->name('proofs.show');
+    Route::get('/items/{item}/proof/camera', [ProofController::class, 'camera'])->name('proofs.camera');
+    Route::post('/items/{item}/proof/code', [ProofController::class, 'code'])->name('proofs.code');
+    Route::post('/items/{item}/proof/photos', [ProofController::class, 'upload'])->name('proofs.upload');
+    Route::post('/items/{item}/proof/submit', [ProofController::class, 'submit'])->name('proofs.submit');
+    Route::post('/items/{item}/proof/ai', [ProofController::class, 'aiReview'])->name('proofs.ai');
+    Route::post('/items/{item}/proof/appeal', [ProofController::class, 'appeal'])->name('proofs.appeal');
+
+    // ชาเลนจ์ (ผู้ซื้อขอ -> ผู้ขายถ่ายตอบ)
+    Route::post('/items/{item}/challenges', [ChallengeController::class, 'store'])->name('challenges.store');
+    Route::get('/challenges/{challenge}', [ChallengeController::class, 'show'])->name('challenges.show');
+    Route::get('/challenges/{challenge}/camera', [ChallengeController::class, 'camera'])->name('challenges.camera');
+    Route::post('/challenges/{challenge}/code', [ChallengeController::class, 'code'])->name('challenges.code');
+    Route::post('/challenges/{challenge}/photos', [ChallengeController::class, 'upload'])->name('challenges.upload');
+    Route::post('/challenges/{challenge}/submit', [ChallengeController::class, 'submit'])->name('challenges.submit');
+    Route::post('/challenges/{challenge}/decline', [ChallengeController::class, 'decline'])->name('challenges.decline');
+
+    // การแจ้งเตือน
+    Route::get('/notifications', [NotificationController::class, 'index'])->name('notifications.index');
+    Route::post('/notifications/read-all', [NotificationController::class, 'readAll'])->name('notifications.read-all');
+    Route::get('/notifications/{id}/open', [NotificationController::class, 'open'])->name('notifications.open');
 
     // บัญชีของฉัน
     Route::get('/account/profile', [AccountController::class, 'profile'])->name('account.profile');
@@ -113,6 +121,7 @@ Route::middleware('auth')->group(function () {
     Route::get('/orders/success/{order}', [OrderController::class, 'success'])->name('orders.success');
     Route::get('/account/orders', [OrderController::class, 'myOrders'])->name('account.orders');
     Route::patch('/orders/{order}/advance', [OrderController::class, 'advance'])->name('orders.advance');
+    Route::patch('/orders/{order}/receive', [OrderController::class, 'receive'])->name('orders.receive');
 
     // แชท
     Route::post('/items/{item}/chat', [ChatController::class, 'start'])->name('chat.start');
@@ -121,6 +130,28 @@ Route::middleware('auth')->group(function () {
     Route::get('/conversations/{conversation}', [ChatController::class, 'show'])->name('chat.show');
     Route::post('/conversations/{conversation}/messages', [ChatController::class, 'send'])->name('chat.send');
     Route::get('/conversations/{conversation}/messages', [ChatController::class, 'messages'])->name('chat.messages');
+});
+
+// รูปพิสูจน์/ชาเลนจ์: เข้าได้ทั้งผู้ใช้และแอดมิน แล้วตรวจสิทธิ์รายรูปใน controller
+Route::get('/proof-photos/{photo}', [ProofController::class, 'photo'])->middleware('auth:web,admin')->name('proof-photos.show');
+
+// ==========================================
+// หน้าแอดมิน (ล็อกอินแยกที่ /admin)
+// ==========================================
+Route::prefix('admin')->name('admin.')->group(function () {
+    Route::get('/login', [AdminLoginController::class, 'show'])->name('login');
+    Route::post('/login', [AdminLoginController::class, 'store'])->name('login.store');
+
+    Route::middleware(['auth:admin', 'admin'])->group(function () {
+        Route::redirect('/', '/admin/proofs');
+        Route::post('/logout', [AdminLoginController::class, 'destroy'])->name('logout');
+        Route::get('/proofs', [ProofReviewController::class, 'index'])->name('proofs.index');
+        Route::get('/proofs/{proof}', [ProofReviewController::class, 'show'])->name('proofs.show');
+        Route::post('/proofs/{proof}/ai', [ProofReviewController::class, 'retryAi'])->name('proofs.ai');
+        Route::post('/proofs/{proof}/decide', [ProofReviewController::class, 'decide'])->name('proofs.decide');
+        Route::get('/orders', [ShippingController::class, 'index'])->name('orders.index');
+        Route::get('/reports', [ReportController::class, 'index'])->name('reports.index');
+    });
 });
 
 // Minigame Route

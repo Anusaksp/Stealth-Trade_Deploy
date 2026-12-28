@@ -14,6 +14,7 @@ export default {
         extend: {
             fontFamily: {
                 sans: ['Figtree', ...defaultTheme.fontFamily.sans],
+                label: ['JetBrains Mono', 'Noto Sans Thai', ...defaultTheme.fontFamily.mono],
             },
         },
     },

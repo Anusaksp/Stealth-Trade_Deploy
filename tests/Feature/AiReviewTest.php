@@ -1,0 +1,203 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Item;
+use App\Models\ItemType;
+use App\Models\ProofRequest;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Sleep;
+use Tests\TestCase;
+
+class AiReviewTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private User $seller;
+    private User $admin;
+    private Item $item;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->withoutVite();
+        Storage::fake('local');
+        config(['services.gemini.key' => 'test-key']);
+        Http::preventStrayRequests();
+        Sleep::fake();
+        [$this->seller, $this->admin] = User::factory()->count(2)->create();
+        $this->admin->forceFill(['is_admin' => true])->save();
+        $type = ItemType::create(['name' => 'x', 'slug' => 'x']);
+        $this->item = Item::create(['user_id' => $this->seller->id, 'item_type_id' => $type->id, 'name' => 'หูฟัง', 'price' => 10, 'status' => 'available']);
+        Storage::put('items/a.jpg', $this->jpg());
+        $this->item->images()->create(['path' => 'items/a.jpg']);
+    }
+
+    private function jpg(): string
+    {
+        return base64_decode('/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wgALCAABAAEBAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPxA=');
+    }
+
+    private function submit(): ProofRequest
+    {
+        $proof = $this->item->proofRequests()->create(['seller_id' => $this->seller->id, 'status' => 'draft']);
+        $proof->issueCode();
+        foreach (ProofRequest::ANGLES as $a) {
+            Storage::put("proofs/$a.jpg", $this->jpg());
+            $proof->photos()->create(['angle' => $a, 'path' => "proofs/$a.jpg", 'code' => $proof->code, 'taken_at' => now()]);
+        }
+        $this->actingAs($this->seller)->post("/items/{$this->item->id}/proof/submit");
+
+        return $proof->fresh();
+    }
+
+    private function gemini(ProofRequest $proof, array $over = []): void
+    {
+        $answer = [...[
+            'verdict' => 'approve', 'confidence' => 95, 'same_product' => true, 'different_angles' => true, 'real_object' => true,
+            'suspicious' => false, 'codes' => array_fill(0, 4, $proof->code), 'match_score' => 90, 'quality_score' => 90,
+            'reject_reason' => 'NONE', 'reason' => 'ตรงกับประกาศ',
+        ], ...$over];
+        Http::fake(['generativelanguage.googleapis.com/*' => Http::response(['candidates' => [['content' => ['parts' => [['text' => json_encode($answer)]]]]]])]);
+        $this->postJson("/items/{$this->item->id}/proof/ai")->assertOk();
+        $this->item->refresh();
+        $proof->refresh();
+    }
+
+    public function test_confident_match_is_approved_and_admin_can_overturn(): void
+    {
+        $proof = $this->submit();
+        $this->assertSame('queued', $proof->ai_status);
+        $this->gemini($proof);
+        $this->assertSame(['approved', 'ai', 'verified'], [$proof->status, $proof->decided_by, $this->item->proof_status]);
+        Http::assertSent(fn ($r) => $r->hasHeader('x-goog-api-key', 'test-key') && ! str_contains($r->url(), 'test-key') && ! str_contains($r->body(), $this->seller->email));
+        $this->postJson("/items/{$this->item->id}/proof/ai")->assertJson(['done' => false]);
+        Http::assertSentCount(1);
+
+        $this->actingAs($this->admin, 'admin')->get('/admin/proofs?tab=ai')->assertOk();
+        $this->get("/admin/proofs/{$proof->id}")->assertOk();
+        $this->post("/admin/proofs/{$proof->id}/decide", ['decision' => 'reject', 'match_label' => 'no', 'reject_reason' => 'R4']);
+        $this->assertSame(['rejected', 'admin', 'approve'], [$proof->fresh()->status, $proof->fresh()->decided_by, $proof->fresh()->ai_decision]);
+        $this->assertSame('rejected', $this->item->fresh()->proof_status);
+    }
+
+    public function test_mismatch_is_rejected_then_appeal_goes_to_admin_once(): void
+    {
+        $proof = $this->submit();
+        $this->gemini($proof, ['verdict' => 'reject', 'same_product' => false, 'reject_reason' => 'R4', 'match_score' => 2, 'reason' => 'เป็นขวดน้ำ']);
+        $this->assertSame(['rejected', 'ai', 'R4', 'เป็นขวดน้ำ'], [$proof->status, $proof->decided_by, $proof->reject_reason, $proof->note]);
+
+        $this->post("/items/{$this->item->id}/proof/appeal")->assertSessionHas('success');
+        $this->assertSame('pending', $proof->fresh()->status);
+        $this->assertSame(1, $this->admin->notifications()->count());
+        $this->post("/items/{$this->item->id}/proof/appeal")->assertSessionHas('error');
+        $this->actingAs($this->admin, 'admin')->post("/admin/proofs/{$proof->id}/decide", ['decision' => 'approve', 'match_label' => 'yes']);
+        $this->assertSame('verified', $this->item->fresh()->proof_status);
+    }
+
+    /** @return array<string,array{0:array}> */
+    public static function doubtful(): array
+    {
+        return [
+            'low confidence' => [['confidence' => 70]],
+            'unsure' => [['verdict' => 'unsure']],
+            'text tries to steer AI' => [['suspicious' => true]],
+            'code not in the picture' => [['codes' => ['', '', '', '']]],
+            'same angle repeated' => [['different_angles' => false]],
+            'photo of a screen' => [['real_object' => false]],
+            'reject without a reason' => [['verdict' => 'reject']],
+            'garbage' => [['verdict' => 'ok!']],
+        ];
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('doubtful')]
+    public function test_anything_doubtful_waits_for_admin(array $over): void
+    {
+        $proof = $this->submit();
+        $this->gemini($proof, $over);
+        $this->assertSame(['pending', null, 'pending'], [$proof->status, $proof->decided_by, $this->item->proof_status]);
+        $this->assertSame(1, $this->admin->notifications()->count());
+    }
+
+    public function test_api_down_or_no_key_falls_back_to_admin(): void
+    {
+        $proof = $this->submit();
+        Http::fake(['*' => Http::response(['error' => ['message' => 'quota']], 429)]);
+        $this->postJson("/items/{$this->item->id}/proof/ai")->assertOk();
+        $this->assertSame(['pending', 'failed'], [$proof->fresh()->status, $proof->fresh()->ai_status]);
+        $this->assertSame(1, $this->admin->notifications()->count());
+
+        config(['services.gemini.key' => null]);
+        $proof->delete();
+        $this->item->setProof('none');
+        $this->assertNull($this->submit()->ai_status);
+        $this->assertSame(2, $this->admin->notifications()->count());
+    }
+
+    public function test_busy_model_is_retried_then_falls_back(): void
+    {
+        config(['services.gemini.model' => 'main', 'services.gemini.fallback' => ['spare']]);
+        $proof = $this->submit();
+        $ok = json_encode(['verdict' => 'reject', 'confidence' => 96, 'suspicious' => false, 'reject_reason' => 'R4', 'reason' => 'ไม่ตรง']);
+        Http::fake([
+            '*/models/main:*' => Http::response(['error' => ['message' => 'high demand']], 503),
+            '*/models/spare:*' => Http::response(['candidates' => [['content' => ['parts' => [['text' => $ok]]]]]]),
+        ]);
+        $this->postJson("/items/{$this->item->id}/proof/ai");
+        Http::assertSentCount(3);
+        $this->assertSame('rejected', $proof->fresh()->status);
+    }
+
+    public function test_silent_model_is_skipped_for_the_spare(): void
+    {
+        config(['services.gemini.model' => 'main', 'services.gemini.fallback' => ['spare']]);
+        $proof = $this->submit();
+        $asked = [];
+        $ok = json_encode(['verdict' => 'reject', 'confidence' => 96, 'suspicious' => false, 'reject_reason' => 'R4', 'reason' => 'ไม่ตรง']);
+        Http::fake(function ($request) use (&$asked, $ok) {
+            $asked[] = $main = str_contains($request->url(), '/main:');
+
+            return $main
+                ? throw new \Illuminate\Http\Client\ConnectionException('cURL error 28')
+                : Http::response(['candidates' => [['content' => ['parts' => [['text' => $ok]]]]]]);
+        });
+        $this->postJson("/items/{$this->item->id}/proof/ai");
+        $this->assertSame([true, false], $asked);
+        $this->assertSame('rejected', $proof->fresh()->status);
+    }
+
+    public function test_admin_can_ask_ai_again_after_a_failed_call(): void
+    {
+        $proof = $this->submit();
+        $proof->update(['ai_status' => 'failed']);
+        $ok = json_encode(['verdict' => 'reject', 'confidence' => 96, 'suspicious' => false, 'reject_reason' => 'R4', 'reason' => 'ไม่ตรง']);
+        Http::fake(['*' => Http::response(['candidates' => [['content' => ['parts' => [['text' => $ok]]]]]])]);
+        $this->post("/admin/proofs/{$proof->id}/ai")->assertRedirect('/admin/login');
+        $this->actingAs($this->admin, 'admin')->post("/admin/proofs/{$proof->id}/ai")->assertSessionHas('success');
+        $this->assertSame(['rejected', 'ai'], [$proof->fresh()->status, $proof->fresh()->decided_by]);
+        $this->post("/admin/proofs/{$proof->id}/ai")->assertStatus(409);
+    }
+
+    public function test_daily_limit_sends_the_fourth_try_to_admin(): void
+    {
+        for ($i = 0; $i < 3; $i++) {
+            $proof = $this->submit();
+            $this->assertSame('queued', $proof->ai_status);
+            $this->gemini($proof, ['verdict' => 'reject', 'reject_reason' => 'R3']);
+        }
+        $this->assertNull($this->submit()->ai_status);
+    }
+
+    public function test_retries_with_old_field_names_when_schema_is_refused(): void
+    {
+        $proof = $this->submit();
+        $ok = json_encode(['verdict' => 'reject', 'confidence' => 96, 'suspicious' => false, 'reject_reason' => 'R4', 'reason' => 'ไม่ตรง']);
+        Http::fakeSequence()->push(['error' => ['message' => 'unknown field']], 400)
+            ->push(['candidates' => [['content' => ['parts' => [['text' => "```json\n$ok\n```"]]]]]]);
+        $this->postJson("/items/{$this->item->id}/proof/ai");
+        $this->assertSame('rejected', $proof->fresh()->status);
+    }
+}

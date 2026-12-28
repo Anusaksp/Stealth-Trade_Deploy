@@ -29,12 +29,19 @@ class User extends Authenticatable
         return [
             'email_verified_at' => 'datetime',
             'password' => 'hashed',
+            'is_admin' => 'boolean',
         ];
     }
 
     public function profile(): HasOne
     {
         return $this->hasOne(Profile::class);
+    }
+
+    /** ชื่อที่แสดงต่อผู้ใช้อื่น: นามแฝงร้านก่อน แล้วจึงชื่อที่แสดง */
+    public function shopName(): string
+    {
+        return $this->profile?->shop_handle ?: ($this->profile?->display_name ?: $this->name);
     }
 
     public function addresses(): HasMany

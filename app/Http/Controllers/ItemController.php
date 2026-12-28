@@ -4,172 +4,201 @@ namespace App\Http\Controllers;
 
 use App\Http\Requests\StoreItemRequest;
 use App\Http\Requests\UpdateItemRequest;
+use App\Models\Challenge;
 use App\Models\Item;
 use App\Models\ItemType;
 use App\Models\Order;
+use App\Models\ProofRequest;
+use App\Models\User;
+use App\Notifications\AppNotice;
+use App\Services\SellerStats;
+use App\Support\PhotoStore;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Inertia\Inertia;
 use Inertia\Response;
 
 class ItemController extends Controller
 {
-    public function index(Request $request): Response
+    private const PAGE = 24;
+
+    public function home(): Response
     {
-        $query = Item::query()
-            ->with(['images', 'itemType', 'user.profile', 'pickupAddress'])
+        $available = fn () => Item::with(['images', 'itemType', 'user.profile'])
             ->where('status', Item::STATUS_AVAILABLE);
 
-        $search = $request->query('search');
-        $itemTypeId = $request->query('item_type_id');
-        $minPrice = $request->query('min_price');
-        $maxPrice = $request->query('max_price');
-        $sort = $request->query('sort', 'recommended');
+        $verified = $available()->where('proof_status', Item::PROOF_VERIFIED)
+            ->orderByDesc('proof_verified_at')->limit(8)->get();
+        $items = $verified->isNotEmpty() ? $verified : $available()->latest()->limit(8)->get();
 
-        if ($search) {
-            $query->where(function ($q) use ($search) {
-                $q->where('name', 'like', "%{$search}%")
-                    ->orWhere('description', 'like', "%{$search}%");
-            });
-        }
+        return Inertia::render('Homepage', [
+            'items' => $items->map->card()->values(),
+            'hasVerified' => $verified->isNotEmpty(),
+            'categories' => ItemType::orderBy('sort_order')->get(['id', 'name', 'slug']),
+        ]);
+    }
 
-        if ($itemTypeId !== null && $itemTypeId !== '') {
-            $query->where('item_type_id', (int) $itemTypeId);
-        }
+    public function index(Request $request): Response
+    {
+        $f = $request->validate([
+            'search' => ['nullable', 'string', 'max:100'],
+            'item_type_id' => ['nullable', 'integer'],
+            'min_price' => ['nullable', 'numeric'],
+            'max_price' => ['nullable', 'numeric'],
+            'condition' => ['nullable', 'string', 'max:100'],
+            'sort' => ['nullable', 'in:recommended,latest,price_asc,price_desc'],
+            'verified' => ['nullable', 'boolean'],
+            'limit' => ['nullable', 'integer'],
+        ]);
+        $sort = $f['sort'] ?? 'recommended';
+        $limit = min(480, max(self::PAGE, (int) ($f['limit'] ?? self::PAGE)));
 
-        if ($minPrice !== null && $minPrice !== '') {
-            $query->where('price', '>=', (float) $minPrice);
-        }
+        $query = Item::query()->where('status', Item::STATUS_AVAILABLE)
+            ->when($f['search'] ?? null, function ($q, $s) {
+                $like = '%'.mb_strtolower($s).'%';
+                $q->where(fn ($q) => $q->whereRaw('lower(name) like ?', [$like])
+                    ->orWhereRaw('lower(description) like ?', [$like]));
+            })
+            ->when($f['item_type_id'] ?? null, fn ($q, $v) => $q->where('item_type_id', $v))
+            ->when(isset($f['min_price']), fn ($q) => $q->where('price', '>=', $f['min_price']))
+            ->when(isset($f['max_price']), fn ($q) => $q->where('price', '<=', $f['max_price']))
+            ->when($f['condition'] ?? null, fn ($q, $v) => $q->where('condition', $v))
+            ->when($request->boolean('verified'), fn ($q) => $q->where('proof_status', Item::PROOF_VERIFIED));
 
-        if ($maxPrice !== null && $maxPrice !== '') {
-            $query->where('price', '<=', (float) $maxPrice);
-        }
+        $total = (clone $query)->count();
 
-        if ($sort === 'price_asc') {
-            $query->orderBy('price', 'asc');
-        } elseif ($sort === 'price_desc') {
-            $query->orderBy('price', 'desc');
-        } else {
-            $query->latest();
-        }
-
-        $items = $query
-            ->paginate(48)
-            ->withQueryString()
-            ->through(fn (Item $item) => $this->serialize($item));
+        match ($sort) {
+            'price_asc' => $query->orderBy('price'),
+            'price_desc' => $query->orderByDesc('price'),
+            'latest' => $query->latest(),
+            // แนะนำ = พิสูจน์แล้วขึ้นก่อน เรียงตามความมั่นใจ
+            default => $query->orderByRaw('case when proof_status = ? then 0 else 1 end', [Item::PROOF_VERIFIED])
+                ->orderByRaw('coalesce(proof_score, 0) desc')->latest(),
+        };
 
         return Inertia::render('Items/Index', [
-            'items' => $items,
-            'itemTypes' => ItemType::orderBy('name')->get(),
-            'myItemCount' => auth()->check() ? Item::where('user_id', auth()->id())->count() : 0,
+            'items' => $query->with(['images', 'itemType', 'user.profile'])->orderByDesc('id')
+                ->limit($limit)->get()->map->card()->values(),
+            'total' => $total,
+            'limit' => $limit,
+            'pageSize' => self::PAGE,
+            'itemTypes' => ItemType::orderBy('sort_order')->get(['id', 'name']),
+            'conditions' => Item::CONDITIONS,
             'filters' => [
-                'search' => $search,
-                'item_type_id' => $itemTypeId,
-                'min_price' => $minPrice,
-                'max_price' => $maxPrice,
+                'search' => $f['search'] ?? '',
+                'item_type_id' => $f['item_type_id'] ?? '',
+                'min_price' => $f['min_price'] ?? '',
+                'max_price' => $f['max_price'] ?? '',
+                'condition' => $f['condition'] ?? '',
                 'sort' => $sort,
+                'verified' => $request->boolean('verified'),
             ],
         ]);
     }
 
     public function create(): Response
     {
-        return Inertia::render('Items/Create', [
-            'itemTypes' => ItemType::orderBy('name')->get(),
-            'addresses' => auth()->user()->addresses()->latest()->get(),
-        ]);
+        return Inertia::render('Items/Create', $this->formOptions());
     }
 
     public function store(StoreItemRequest $request): RedirectResponse
     {
-        $item = Item::create([
-            'user_id' => $request->user()->id,
-            'item_type_id' => $request->item_type_id,
-            'pickup_address_id' => $request->pickup_address_id,
-            'name' => $request->name,
-            'price' => $request->price,
-            'description' => $request->description,
-            'status' => Item::STATUS_AVAILABLE,
-        ]);
-
-        foreach ($request->file('images', []) as $i => $file) {
-            $item->images()->create([
-                'path' => $file->store('items'),
-                'sort_order' => $i,
+        $item = DB::transaction(function () use ($request) {
+            $item = Item::create([
+                ...$request->itemAttributes(),
+                'user_id' => $request->user()->id,
+                'status' => Item::STATUS_AVAILABLE,
             ]);
-        }
+            $this->addImages($item, $request);
 
-        return redirect()->route('items.show', $item)->with('success', 'ลงขายสินค้าสำเร็จแล้ว');
+            return $item;
+        });
+
+        // ขั้นตอนที่ 2: พิสูจน์สินค้า
+        return redirect()->route('proofs.show', $item)->with('success', 'ลงขายสินค้าแล้ว ถ่ายรูปพิสูจน์ต่อเพื่อรับป้ายพิสูจน์แล้ว');
     }
 
     public function show(Item $item): Response
     {
-        $item->load(['images', 'itemType', 'user.profile', 'pickupAddress']);
+        Challenge::expireOverdue();
+        $item->load(['images', 'itemType', 'user.profile', 'pickupAddress', 'defects']);
+        $me = auth()->user();
+        $mine = $me?->id === $item->user_id;
 
-        $related = Item::query()
-            ->with(['images', 'itemType'])
-            ->where('user_id', $item->user_id)
-            ->where('id', '!=', $item->id)
+        $related = Item::with(['images', 'itemType', 'user.profile'])
+            ->where('user_id', $item->user_id)->whereKeyNot($item->id)
             ->where('status', Item::STATUS_AVAILABLE)
-            ->latest()
-            ->limit(4)
-            ->get()
-            ->map(fn (Item $i) => $this->serialize($i));
+            ->latest()->limit(4)->get()->map->card()->values();
 
         return Inertia::render('Items/Show', [
-            'item' => $this->serialize($item, true),
-            'canManage' => auth()->check() && auth()->id() === $item->user_id,
+            'item' => $this->detail($item),
+            'seller' => [
+                'id' => $item->user_id,
+                'name' => $item->user?->shopName(),
+                'avatar' => $item->user?->profile?->avatar_path,
+                'on_time' => SellerStats::onTimeRate($item->user_id),
+            ],
+            'canManage' => $mine,
             'related' => $related,
+            'challenge' => [
+                'quota' => Challenge::quota($me?->id),
+                'presets' => Challenge::PRESETS,
+                'mine' => $me && ! $mine
+                    ? Challenge::where('item_id', $item->id)->where('buyer_id', $me->id)->latest()->limit(5)->get()->map->serialize()
+                    : [],
+            ],
         ]);
     }
 
     public function edit(Item $item): Response
     {
         abort_unless($item->user_id === auth()->id(), 403);
+        $item->load(['images', 'defects', 'itemType', 'pickupAddress', 'user.profile']);
 
-        $item->load(['images']);
-
-        return Inertia::render('Items/Edit', [
-            'item' => $this->serialize($item, true),
-            'itemTypes' => ItemType::orderBy('name')->get(),
-            'addresses' => auth()->user()->addresses()->latest()->get(),
-        ]);
+        return Inertia::render('Items/Edit', ['item' => $this->detail($item), ...$this->formOptions()]);
     }
 
     public function update(UpdateItemRequest $request, Item $item): RedirectResponse
     {
         abort_unless($item->user_id === auth()->id(), 403);
 
-        $item->update([
-            'item_type_id' => $request->item_type_id,
-            'pickup_address_id' => $request->pickup_address_id,
-            'name' => $request->name,
-            'price' => $request->price,
-            'description' => $request->description,
-        ]);
+        $reset = DB::transaction(function () use ($request, $item) {
+            $item->fill($request->itemAttributes());
+            // ป้ายพิสูจน์ผูกกับของชิ้นเดิม แก้สาระสำคัญเมื่อไรต้องพิสูจน์ใหม่
+            $changed = $item->isDirty(['name', 'item_type_id', 'condition']);
+            $item->save();
 
-        // ถ้ามีรูปใหม่ให้แทนที่รูปเดิมทั้งหมด
-        if ($request->hasFile('images')) {
-            foreach ($item->images as $img) {
-                Storage::delete($img->path);
-                $img->delete();
+            // รูปเดิมที่ไม่ได้ส่งกลับมา = ผู้ขายกดลบ
+            foreach ($item->images()->whereNotIn('id', $request->validated('keep') ?? [])->get() as $gone) {
+                Storage::delete($gone->path);
+                $gone->delete();
+                $changed = true;
             }
-            foreach ($request->file('images') as $i => $file) {
-                $item->images()->create([
-                    'path' => $file->store('items'),
-                    'sort_order' => $i,
-                ]);
-            }
-        }
+            $changed = $this->addImages($item, $request) || $changed;
 
-        return redirect()->route('items.show', $item)->with('success', 'อัปเดตสินค้าแล้ว');
+            if ($changed && $item->proof_status !== Item::PROOF_NONE) {
+                $item->proofRequests()->where('status', ProofRequest::PENDING)->update(['status' => ProofRequest::DRAFT]);
+                $item->setProof(Item::PROOF_NONE);
+
+                return true;
+            }
+
+            return false;
+        });
+
+        return redirect()->route('items.show', $item)->with('success', $reset
+            ? 'บันทึกแล้ว ข้อมูลสำคัญเปลี่ยน กรุณาพิสูจน์สินค้าใหม่'
+            : 'อัปเดตสินค้าแล้ว');
     }
 
     public function destroy(Item $item): RedirectResponse
     {
         abort_unless($item->user_id === auth()->id(), 403);
 
+        $item->proofRequests()->where('status', ProofRequest::PENDING)->update(['status' => ProofRequest::DRAFT]);
+        Challenge::where('item_id', $item->id)->where('status', Challenge::PENDING)->update(['status' => Challenge::CANCELLED]);
         $item->delete(); // soft delete
 
         return redirect()->route('account.items')->with('success', 'ลบสินค้าแล้ว');
@@ -178,79 +207,82 @@ class ItemController extends Controller
     public function updateStatus(Request $request, Item $item): RedirectResponse
     {
         abort_unless($item->user_id === auth()->id(), 403);
+        $request->validate(['status' => ['required', 'in:available,reserved,sold']]);
 
-        $request->validate([
-            'status' => ['required', 'in:available,reserved,sold'],
-        ]);
+        if ($request->status !== Item::STATUS_SOLD && Order::where('item_id', $item->id)->exists()) {
+            return back()->with('error', 'สินค้านี้มีคำสั่งซื้อแล้ว เปิดขายใหม่ไม่ได้');
+        }
 
         $item->update(['status' => $request->status]);
+        if ($request->status === Item::STATUS_SOLD) {
+            Challenge::where('item_id', $item->id)->where('status', Challenge::PENDING)->update(['status' => Challenge::CANCELLED]);
+        }
 
         return back()->with('success', 'อัปเดตสถานะสินค้าแล้ว');
     }
 
+    public function report(Request $request, Item $item): RedirectResponse
+    {
+        $data = $request->validate(['reason' => ['required', 'string', 'max:300']]);
+
+        User::where('is_admin', true)->get()->each->notify(new AppNotice(
+            'alert', 'flag', "รายงานปัญหา: {$item->name}", $data['reason'], route('items.show', $item, false),
+        ));
+
+        return back()->with('success', 'ส่งรายงานให้ทีมงานแล้ว ขอบคุณที่ช่วยแจ้ง');
+    }
+
     public function myItems(): Response
     {
-        $base = Item::where('user_id', auth()->id());
+        Challenge::expireOverdue();
+        $id = auth()->id();
 
-        $items = (clone $base)
-            ->with(['images', 'itemType', 'user.profile', 'pickupAddress'])
-            ->latest()
-            ->paginate(12)
-            ->through(fn (Item $item) => $this->serialize($item));
-
-        $sellingOrders = Order::where('seller_id', auth()->id())
-            ->with(['buyer.profile', 'item'])
-            ->latest()
-            ->get()
-            ->map(fn (Order $o) => $o->serialize());
+        $items = Item::where('user_id', $id)
+            ->with(['images', 'itemType', 'user.profile'])
+            ->latest()->get();
 
         return Inertia::render('Account/Items', [
-            'items' => $items,
-            'myItemCount' => (clone $base)->count(),
-            'sellingOrders' => $sellingOrders,
-            'counts' => [
-                'all' => (clone $base)->count(),
-                'available' => (clone $base)->where('status', Item::STATUS_AVAILABLE)->count(),
-                'sold' => (clone $base)->where('status', Item::STATUS_SOLD)->count(),
-            ],
+            'items' => $items->map->card()->values(),
+            'stats' => SellerStats::overview($id),
+            'sellingOrders' => Order::where('seller_id', $id)->with(['seller.profile'])
+                ->latest()->get()->map->serialize(),
         ]);
     }
 
-    private function serialize(Item $item, bool $full = false): array
+    private function formOptions(): array
     {
-        $data = [
-            'id' => $item->id,
-            'name' => $item->name,
-            'price' => $item->price,
-            'status' => $item->status,
-            'seller_id' => $item->user_id,
-            'created_at' => $item->created_at?->toISOString(),
-            'item_type' => $item->itemType?->name,
-            'location' => $item->pickupAddress
-                ? trim(implode(' ', array_filter([$item->pickupAddress->province, $item->pickupAddress->postal_code])))
-                : null,
-            'images' => $item->images->map(fn ($img) => [
-                'id' => $img->id,
-                'path' => $img->path,
-            ])->values(),
+        return [
+            'itemTypes' => ItemType::orderBy('sort_order')->get(['id', 'name']),
+            'conditions' => Item::CONDITIONS,
         ];
+    }
 
-        if ($full) {
-            $data['description'] = $item->description;
-            $data['item_type_id'] = $item->item_type_id;
-            $data['pickup_address_id'] = $item->pickup_address_id;
-            $data['seller_name'] = $item->user?->profile?->display_name ?: $item->user?->name;
-            $data['pickup_address'] = $item->pickupAddress ? [
-                'id' => $item->pickupAddress->id,
-                'label' => $item->pickupAddress->label,
-                'address_line' => $item->pickupAddress->address_line,
-                'province' => $item->pickupAddress->province,
-                'postal_code' => $item->pickupAddress->postal_code,
-            ] : null;
-        } else {
-            $data['seller_name'] = $item->user?->profile?->display_name ?: $item->user?->name;
+    /** เพิ่มรูปใหม่ต่อท้ายรูปเดิม รูปแรกเป็นรูปหลัก @return bool มีรูปใหม่หรือไม่ */
+    private function addImages(Item $item, Request $request): bool
+    {
+        $files = $request->file('images', []);
+        $next = (int) $item->images()->max('sort_order') + 1;
+        foreach (array_values($files) as $i => $file) {
+            $item->images()->create(['path' => PhotoStore::store($file, 'items'), 'sort_order' => $next + $i]);
         }
 
-        return $data;
+        return $files !== [];
+    }
+
+    private function detail(Item $item): array
+    {
+        return [
+            ...$item->card(),
+            'description' => $item->description,
+            'item_type_id' => $item->item_type_id,
+            'condition' => $item->condition,
+            'warranty' => $item->warranty,
+            'accessories' => $item->accessories ?? [],
+            // เปิดเผยเพียงจังหวัด ไม่ส่งที่อยู่เต็มออกไปหน้าสาธารณะ
+            'ship_from_province' => $item->ship_from_province ?: $item->pickupAddress?->province,
+            'proof_verified_at' => $item->proof_verified_at?->toISOString(),
+            'images' => $item->images->map->only(['id', 'path', 'angle'])->values(),
+            'defects' => $item->defects->map->only(['id', 'description', 'position', 'image_path'])->values(),
+        ];
     }
 }

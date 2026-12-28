@@ -22,7 +22,7 @@ export default function Checkout({ points, amount, methods, balance }) {
             <Head title="ชำระเงิน" />
 
             <div className="mx-auto w-full max-w-5xl px-4 py-6">
-                <div className="bg-neutral-100 rounded-2xl px-6 py-6 mb-6">
+                <div className="mb-5 text-neutral-950">
                     <h1 className="text-2xl font-bold text-neutral-900">ชำระเงิน</h1>
                     <p className="text-sm text-neutral-500 mt-1">เลือกวิธีชำระเงิน (จำลอง)</p>
                 </div>

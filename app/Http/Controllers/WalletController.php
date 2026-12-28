@@ -78,6 +78,8 @@ class WalletController extends Controller
             'points' => (int) $request->query('points', 0),
             'amount' => $request->query('amount', 0),
             'method' => (string) $request->query('method', ''),
+            // มาจากหน้าชำระเงินที่พอยท์ไม่พอ ให้กลับไปทำรายการต่อได้
+            'checkoutItem' => session('checkout_item'),
             'balance' => auth()->user()->profile?->balance ?? 0,
         ]);
     }

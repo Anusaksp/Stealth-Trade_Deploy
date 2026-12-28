@@ -5,7 +5,7 @@ function fmt(n) {
     return Number(n ?? 0).toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
-export default function Success({ points, amount, method, balance }) {
+export default function Success({ points, amount, method, balance, checkoutItem }) {
     return (
         <StealthTradeLayout>
             <Head title="เติมเงินสำเร็จ" />
@@ -27,6 +27,14 @@ export default function Success({ points, amount, method, balance }) {
                     </div>
 
                     <div className="mt-6 flex flex-col gap-2">
+                        {checkoutItem && (
+                            <Link
+                                href={route('orders.checkout', checkoutItem)}
+                                className="px-4 py-3 bg-neutral-900 hover:bg-black text-white text-sm font-semibold rounded-xl transition-colors"
+                            >
+                                กลับไปชำระเงินต่อ
+                            </Link>
+                        )}
                         <Link
                             href={route('wallet.index')}
                             className="px-4 py-3 bg-neutral-900 hover:bg-black text-white text-sm font-semibold rounded-xl transition-colors"

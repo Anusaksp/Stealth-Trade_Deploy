@@ -10,6 +10,7 @@ class ItemType extends Model
     protected $fillable = [
         'name',
         'slug',
+        'sort_order',
     ];
 
     public function items(): HasMany

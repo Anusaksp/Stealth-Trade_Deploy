@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Item;
 use App\Models\User;
+use App\Services\SellerStats;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -11,21 +12,15 @@ class SellerController extends Controller
 {
     public function show(User $user): Response
     {
-        $user->load(['profile', 'addresses']);
+        $user->load(['profile']);
 
         $items = Item::query()
-            ->with(['images', 'itemType'])
+            ->with(['images', 'itemType', 'user.profile'])
             ->where('user_id', $user->id)
             ->where('status', Item::STATUS_AVAILABLE)
             ->latest()
             ->paginate(12)
-            ->through(fn (Item $item) => [
-                'id' => $item->id,
-                'name' => $item->name,
-                'price' => $item->price,
-                'item_type' => $item->itemType?->name,
-                'cover_image' => $item->images->first()?->path,
-            ]);
+            ->through(fn (Item $item) => $item->card());
 
         $itemCount = Item::query()
             ->where('user_id', $user->id)
@@ -35,11 +30,10 @@ class SellerController extends Controller
         return Inertia::render('Sellers/Show', [
             'seller' => [
                 'id' => $user->id,
-                'name' => $user->profile?->shop_handle
-                    ?: ($user->profile?->display_name ?: $user->name),
-                'real_name' => $user->profile?->display_name ?: $user->name,
+                'name' => $user->shopName(),
+                'on_time' => SellerStats::onTimeRate($user->id),
+                'verified_count' => Item::where('user_id', $user->id)->where('status', Item::STATUS_AVAILABLE)->where('proof_status', Item::PROOF_VERIFIED)->count(),
                 'avatar' => $user->profile?->avatar_path,
-                'phone' => $user->profile?->phone,
                 'bio' => $user->profile?->bio,
                 'province' => $user->profile?->province,
                 'member_since' => $user->created_at?->toISOString(),

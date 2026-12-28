@@ -1,264 +1,103 @@
-import { Head, Link, useForm } from '@inertiajs/react';
+import { Head, Link, router } from '@inertiajs/react';
 import { useState } from 'react';
-import StealthTradeLayout from '@/Layouts/StealthTradeLayout';
-import MarketHeader from '@/Components/MarketHeader';
+import { Check, ChevronRight, Clock, Ellipsis, ExternalLink, Package, Pencil, Plus, RotateCcw, ShieldCheck, Trash2 } from 'lucide-react';
+import AccountLayout from '@/Layouts/AccountLayout';
+import { Btn, Card, Chip, ChipRow, cx, Empty, Eyebrow, Tag, Thumb } from '@/Components/ui';
+import { baht, day } from '@/utils/constants';
 
-function formatPrice(price) {
-    return Number(price).toLocaleString('th-TH', { maximumFractionDigits: 2 });
-}
+const needsProof = (i) => i.status !== 'sold' && ['none', 'rejected'].includes(i.proof_status);
+const TABS = [
+    ['all', 'ทั้งหมด', () => true], ['selling', 'ขายอยู่', (i) => i.status !== 'sold'], ['unproved', 'ยังไม่พิสูจน์', needsProof],
+    ['pending', 'กำลังตรวจ', (i) => i.proof_status === 'pending'], ['sold', 'ขายแล้ว', (i) => i.status === 'sold'],
+];
+const ORDER = { pending_shipment: ['amber', 'รอจัดส่ง'], shipping: ['gray', 'กำลังจัดส่ง'], completed: ['green', 'สำเร็จแล้ว'] };
+const opts = { preserveScroll: true };
 
-const STATUS_LABEL = {
-    available: { text: 'ขายอยู่', cls: 'bg-neutral-100 text-neutral-900' },
-    reserved: { text: 'จองแล้ว', cls: 'bg-amber-50 text-amber-700' },
-    sold: { text: 'ขายแล้ว', cls: 'bg-neutral-900 text-white' },
-};
-
-const ORDER_STATUS = {
-    pending_shipment: { label: 'ที่ต้องจัดส่ง', detail: 'รอร้านค้าจัดเตรียมสินค้า', cls: 'bg-amber-50 text-amber-700', next: 'ยืนยันจัดส่งแล้ว' },
-    shipping: { label: 'ต้องได้รับ', detail: 'บริษัทขนส่งเข้ารับพัสดุเรียบร้อยแล้ว', cls: 'bg-blue-50 text-blue-700', next: 'ยืนยันส่งสำเร็จ' },
-    completed: { label: 'สำเร็จแล้ว', detail: 'พัสดุถูกจัดส่งสำเร็จแล้ว', cls: 'bg-emerald-50 text-emerald-700', next: null },
-};
-
-function Row({ item }) {
-    const { delete: destroy, processing: deleting } = useForm();
-    const { setData, patch, processing: statusing } = useForm({ status: item.status });
-    const cover = item.images?.[0]?.path;
-    const status = STATUS_LABEL[item.status] ?? STATUS_LABEL.available;
-
-    const setStatus = (s) => {
-        setData('status', s);
-        patch(route('account.items.status', item.id), { preserveScroll: true });
-    };
-
-    const statusBtn = (key, label) => {
-        const active = item.status === key;
-        return (
-            <button
-                type="button"
-                disabled={statusing}
-                onClick={() => setStatus(key)}
-                className={`text-xs px-3 py-1.5 rounded-full border transition-colors disabled:opacity-50 ${
-                    active
-                        ? 'bg-neutral-900 text-white border-neutral-900'
-                        : 'bg-white text-neutral-600 border-neutral-300 hover:border-neutral-500'
-                }`}
-            >
-                {label}
-            </button>
-        );
-    };
-
+function ItemRow({ item, showOrders, hasOrder }) {
+    const [menu, setMenu] = useState(false);
+    const sold = item.status === 'sold';
+    const row = 'flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left text-[13px] hover:bg-neutral-50';
+    const main = sold && hasOrder ? <Btn size="sm" variant="outline" className="flex-1" onClick={showOrders}>ดูคำสั่งซื้อ</Btn>
+        : needsProof(item) ? <Btn size="sm" className="flex-1" href={route('proofs.show', item.id)}><ShieldCheck size={15} /> {item.proof_status === 'rejected' ? 'ดูผลและถ่ายใหม่' : 'พิสูจน์สินค้า'}</Btn>
+            : item.proof_status === 'none' ? <Btn size="sm" variant="outline" className="flex-1" href={route('items.show', item.id)}>ดูหน้าสินค้า</Btn>
+                : <Btn size="sm" variant="outline" className="flex-1" href={route('proofs.show', item.id)}>{item.proof_status === 'pending' ? 'ดูสถานะการตรวจ' : 'ดูผลการพิสูจน์'}</Btn>;
     return (
-        <div className="bg-white rounded-2xl border border-neutral-200 p-4 flex items-start gap-4">
-            <div className="w-20 h-20 rounded-xl overflow-hidden bg-neutral-100 shrink-0">
-                {cover ? (
-                    <img src={`/images/${cover}`} alt="" className="w-full h-full object-cover" />
-                ) : (
-                    <div className="w-full h-full flex items-center justify-center text-neutral-300 text-xs">ไม่มีรูป</div>
+        <Card className="!p-3.5">
+            <div className={cx('flex gap-3', sold && 'opacity-60')}>
+                <Thumb path={item.cover_image} className="h-[72px] w-[72px] shrink-0 rounded-xl" />
+                <div className="min-w-0"><Link href={route('items.show', item.id)} className="line-clamp-1 text-[14px] font-semibold hover:underline">{item.name}</Link><div className="text-[16px] font-bold">{baht(item.price)}</div><div className="truncate text-[12px] text-neutral-600">{item.item_type} · ลงขาย {day(item.created_at)}</div></div>
+            </div>
+            <div className="mt-2.5 flex flex-wrap gap-1.5">
+                <Tag tone={sold ? 'gray' : 'green'}>{sold ? 'ขายแล้ว' : item.status === 'reserved' ? 'ติดจอง' : 'ขายอยู่'}</Tag>
+                {item.proof_status === 'verified' && <Tag tone="black">พิสูจน์แล้ว {item.proof_score}%</Tag>}
+                {item.proof_status === 'pending' && <Tag><Clock size={12} /> กำลังตรวจสอบ · 1-2 วัน</Tag>}
+                {item.proof_status === 'rejected' && <Tag tone="red">ไม่ผ่านการพิสูจน์</Tag>}
+                {item.proof_status === 'none' && !sold && <Tag tone="amber">ยังไม่พิสูจน์</Tag>}
+            </div>
+            <div className="relative mt-3 flex gap-2">
+                {main}
+                <button type="button" aria-label={`ตัวเลือกเพิ่มเติมของ ${item.name}`} aria-expanded={menu} onClick={() => setMenu(!menu)} className="flex h-9 w-9 items-center justify-center rounded-full border border-neutral-200 hover:border-neutral-400"><Ellipsis size={16} /></button>
+                {menu && (
+                    <>
+                        <div className="fixed inset-0 z-10" onClick={() => setMenu(false)} />
+                        <div className="absolute right-0 top-full z-20 mt-1 w-52 overflow-hidden rounded-xl border border-neutral-200 bg-white py-1 shadow-xl" onClick={() => setMenu(false)}>
+                            {!(sold && hasOrder) && <button type="button" className={row} onClick={() => router.patch(route('account.items.status', item.id), { status: sold ? 'available' : 'sold' }, opts)}>{sold ? <><RotateCcw size={15} /> เปิดขายอีกครั้ง</> : <><Check size={15} /> ทำเครื่องหมายว่าขายแล้ว</>}</button>}
+                            {!sold && <Link className={row} href={route('items.edit', item.id)}><Pencil size={15} /> แก้ไขสินค้า</Link>}
+                            <Link className={row} href={route('items.show', item.id)}><ExternalLink size={15} /> ดูหน้าสินค้า</Link>
+                            <button type="button" className={cx(row, 'text-red-700')} onClick={() => window.confirm(`ลบ "${item.name}" ออกจากร้าน?`) && router.delete(route('items.destroy', item.id), opts)}><Trash2 size={15} /> ลบสินค้า</button>
+                        </div>
+                    </>
                 )}
             </div>
-
-            <div className="flex-1 min-w-0">
-                <div className="flex items-center gap-2 flex-wrap">
-                    <span className="font-semibold text-neutral-900">{item.name}</span>
-                    <span className={`text-xs px-2 py-0.5 rounded-full ${status.cls}`}>{status.text}</span>
-                </div>
-                <div className="text-neutral-900 font-bold mt-0.5">฿{formatPrice(item.price)}</div>
-                {item.item_type && <div className="text-xs text-neutral-400 mt-1">{item.item_type}</div>}
-                {item.location && (
-                    <div className="flex items-center gap-1 text-xs text-neutral-400 mt-0.5">
-                        <span className="material-symbols-outlined text-[14px]">location_on</span>
-                        {item.location}
-                    </div>
-                )}
-            </div>
-
-            <div className="flex flex-col items-end gap-2 shrink-0">
-                <div className="flex gap-1.5">
-                    {statusBtn('available', 'ขายอยู่')}
-                    {statusBtn('sold', 'ขายแล้ว')}
-                </div>
-                <div className="flex gap-1.5">
-                    <Link
-                        href={route('items.edit', item.id)}
-                        className="flex items-center gap-1 text-xs text-neutral-700 px-3 py-1.5 rounded-full border border-neutral-300 hover:border-neutral-500 transition-colors"
-                    >
-                        <span className="material-symbols-outlined text-[15px]">edit</span> แก้ไข
-                    </Link>
-                    <button
-                        type="button"
-                        disabled={deleting}
-                        onClick={() => confirm('ลบสินค้านี้?') && destroy(route('items.destroy', item.id), { preserveScroll: true })}
-                        className="flex items-center gap-1 text-xs text-red-500 px-3 py-1.5 rounded-full border border-neutral-200 hover:border-red-300 transition-colors disabled:opacity-50"
-                    >
-                        <span className="material-symbols-outlined text-[15px]">delete</span> ลบ
-                    </button>
-                </div>
-            </div>
-        </div>
+        </Card>
     );
 }
 
-function SellingOrderRow({ order }) {
-    const { patch, processing } = useForm();
-    const s = ORDER_STATUS[order.status] ?? ORDER_STATUS.pending_shipment;
-
-    return (
-        <div className="bg-white rounded-2xl border border-neutral-200 p-4 flex items-start gap-4">
-            <div className="w-16 h-16 rounded-xl overflow-hidden bg-neutral-100 shrink-0">
-                {order.item_image ? (
-                    <img src={`/images/${order.item_image}`} alt="" className="w-full h-full object-cover" />
-                ) : (
-                    <div className="w-full h-full flex items-center justify-center text-neutral-300 text-xs">ไม่มีรูป</div>
-                )}
-            </div>
-
-            <div className="flex-1 min-w-0">
-                <div className="flex items-center gap-2 flex-wrap">
-                    <span className="font-semibold text-neutral-900">{order.item_name}</span>
-                    <span className={`text-xs px-2 py-0.5 rounded-full ${s.cls}`}>{s.label}</span>
-                </div>
-                <div className="text-xs text-neutral-400 mt-1">{order.order_number}</div>
-                <div className="text-xs text-neutral-500 mt-0.5">ผู้ซื้อ: {order.buyer_name}</div>
-                <div className="text-xs text-neutral-400 mt-0.5">{s.detail}</div>
-            </div>
-
-            <div className="flex flex-col items-end gap-2 shrink-0">
-                <div className="font-bold text-neutral-900 text-sm">฿{formatPrice(order.total)}</div>
-                {s.next ? (
-                    <button
-                        type="button"
-                        disabled={processing}
-                        onClick={() => patch(route('orders.advance', order.id), {}, { preserveScroll: true })}
-                        className="text-xs px-3 py-1.5 rounded-full border border-neutral-300 text-neutral-700 hover:border-neutral-500 transition-colors disabled:opacity-50"
-                    >
-                        {s.next}
-                    </button>
-                ) : (
-                    <span className="text-xs text-emerald-600">✓ เสร็จสิ้น</span>
-                )}
-            </div>
-        </div>
-    );
-}
-
-export default function Items({ items, counts, myItemCount, sellingOrders }) {
-    const list = items?.data ?? [];
-    const [tab, setTab] = useState('items');
-    const [filter, setFilter] = useState('all');
-    const filtered = filter === 'all' ? list : list.filter((i) => i.status === filter);
-
-    const chips = [
-        { key: 'all', label: `ทั้งหมด (${counts?.all ?? 0})` },
-        { key: 'available', label: `ขายอยู่ (${counts?.available ?? 0})` },
-        { key: 'sold', label: `ขายแล้ว (${counts?.sold ?? 0})` },
+export default function Items({ items, stats, sellingOrders }) {
+    const [view, setView] = useState(() => (new URLSearchParams(window.location.search).get('tab') === 'orders' ? 'orders' : 'items'));
+    const [tab, setTab] = useState('all');
+    const shown = items.filter(TABS.find(([k]) => k === tab)[2]);
+    const waiting = items.filter(needsProof).length;
+    const ordered = new Set(sellingOrders.map((o) => o.item_id));
+    const pct = (v) => (v === null ? '-' : `${v}%`);
+    const numbers = [
+        ['ส่งพิสูจน์ / ผ่าน / ไม่ผ่าน', `${stats.sent} / ${stats.passed} / ${stats.failed}`], ['ความมั่นใจเฉลี่ย', pct(stats.avg_score)],
+        ['ตอบชาเลนจ์ทันเวลา', pct(stats.on_time)], ['เวลาตอบเฉลี่ย', stats.avg_minutes === null ? '-' : `${stats.avg_minutes} นาที`],
     ];
-
     return (
-        <StealthTradeLayout>
+        <AccountLayout active="items" title="สินค้าของฉัน" subtitle={`${items.length} รายการ`} action={<Btn size="sm" href={route('items.create')}><Plus size={15} /> ลงขาย</Btn>}>
             <Head title="สินค้าของฉัน" />
-
-            <div className="mx-auto w-full max-w-6xl px-4 py-6">
-                <MarketHeader active="mine" myItemCount={myItemCount} />
-
-                {/* Sub tabs */}
-                <div className="inline-flex items-center gap-1 bg-neutral-100 rounded-full p-1 mb-6">
-                    <button
-                        type="button"
-                        onClick={() => setTab('items')}
-                        className={`px-4 py-2 rounded-full text-sm font-medium transition-colors ${
-                            tab === 'items' ? 'bg-white text-neutral-900 shadow-sm border border-neutral-200' : 'text-neutral-500 hover:text-neutral-900'
-                        }`}
-                    >
-                        สินค้าของฉัน
-                    </button>
-                    <button
-                        type="button"
-                        onClick={() => setTab('selling')}
-                        className={`px-4 py-2 rounded-full text-sm font-medium transition-colors flex items-center gap-1.5 ${
-                            tab === 'selling' ? 'bg-white text-neutral-900 shadow-sm border border-neutral-200' : 'text-neutral-500 hover:text-neutral-900'
-                        }`}
-                    >
-                        คำสั่งซื้อที่ขาย
-                        {sellingOrders?.length > 0 && (
-                            <span className="bg-neutral-900 text-white text-[11px] font-bold rounded-full min-w-[18px] h-[18px] flex items-center justify-center px-1 leading-none">
-                                {sellingOrders.length}
-                            </span>
-                        )}
-                    </button>
+            <div className="space-y-4">
+                <div className="flex rounded-full bg-neutral-200/70 p-1 lg:max-w-md">
+                    {[['items', 'สินค้าของฉัน'], ['orders', `คำสั่งซื้อที่ขาย ${sellingOrders.length}`]].map(([k, t]) => <button key={k} type="button" aria-pressed={view === k} onClick={() => setView(k)} className={cx('flex-1 rounded-full py-2 text-[13px]', view === k ? 'bg-white font-bold shadow-sm' : 'text-neutral-600')}>{t}</button>)}
                 </div>
-
-                {tab === 'items' ? (
+                {view === 'items' ? (
                     <>
-                        <div className="flex items-end justify-between mb-4">
-                            <div>
-                                <div className="text-[11px] font-semibold uppercase tracking-[0.15em] text-neutral-400">
-                                    Inventory Management
-                                </div>
-                                <h2 className="text-lg font-bold text-neutral-900 mt-0.5">สินค้าของฉัน ({counts?.all ?? 0})</h2>
-                            </div>
-                            <Link
-                                href={route('items.create')}
-                                className="px-4 py-2 bg-neutral-900 hover:bg-black text-white text-sm font-semibold rounded-full transition-colors"
-                            >
-                                + ขายสินค้า
-                            </Link>
-                        </div>
-
-                        <div className="flex gap-2 mb-4">
-                            {chips.map((c) => (
-                                <button
-                                    key={c.key}
-                                    type="button"
-                                    onClick={() => setFilter(c.key)}
-                                    className={`text-sm px-3.5 py-1.5 rounded-full border transition-colors ${
-                                        filter === c.key
-                                            ? 'bg-neutral-900 text-white border-neutral-900'
-                                            : 'bg-white text-neutral-600 border-neutral-300 hover:border-neutral-500'
-                                    }`}
-                                >
-                                    {c.label}
-                                </button>
-                            ))}
-                        </div>
-
-                        {filtered.length === 0 ? (
-                            <div className="bg-white rounded-2xl border border-neutral-200 p-16 text-center text-neutral-400">
-                                ยังไม่มีสินค้า
-                            </div>
-                        ) : (
-                            <div className="space-y-3">
-                                {filtered.map((item) => (
-                                    <Row key={item.id} item={item} />
-                                ))}
-                            </div>
+                        <Card><Eyebrow className="mb-3">ภาพรวมร้าน · 12 เดือนล่าสุด</Eyebrow><dl className="grid grid-cols-2 gap-4 lg:grid-cols-4">{numbers.map(([k, v]) => <div key={k}><dt className="text-[12px] text-neutral-600">{k}</dt><dd className="text-[18px] font-bold">{v}</dd></div>)}</dl></Card>
+                        {waiting > 0 && (
+                            <button type="button" onClick={() => setTab('unproved')} className="flex w-full items-center gap-3 rounded-2xl bg-neutral-950 px-4 py-3.5 text-left text-white hover:bg-neutral-800">
+                                <ShieldCheck size={20} className="shrink-0" /><span className="flex-1"><span className="block text-[14px] font-bold">มีสินค้า {waiting} รายการที่ยังไม่ได้พิสูจน์</span><span className="text-[12px] text-neutral-300">พิสูจน์สินค้าเพื่อเพิ่มความมั่นใจให้ผู้ซื้อ</span></span><ChevronRight size={18} />
+                            </button>
                         )}
+                        <ChipRow>{TABS.map(([k, t, f]) => <Chip key={k} active={tab === k} onClick={() => setTab(k)}>{t} <span className="opacity-60">{items.filter(f).length}</span></Chip>)}</ChipRow>
+                        {shown.length ? <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">{shown.map((i) => <ItemRow key={i.id} item={i} hasOrder={ordered.has(i.id)} showOrders={() => setView('orders')} />)}</div> : <Empty icon={Package} title="ไม่มีสินค้าในหมวดนี้" />}
                     </>
-                ) : (
-                    <>
-                        <div className="flex items-end justify-between mb-4">
-                            <div>
-                                <div className="text-[11px] font-semibold uppercase tracking-[0.15em] text-neutral-400">
-                                    Order Management
+                ) : sellingOrders.length ? (
+                    <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+                        {sellingOrders.map((o) => (
+                            <Card key={o.id} className="!p-3.5">
+                                <div className="flex gap-3">
+                                    <Thumb path={o.item_image} className="h-[72px] w-[72px] shrink-0 rounded-xl" />
+                                    <div className="min-w-0 flex-1"><div className="font-label text-[11px] text-neutral-500">{o.order_number}</div><div className="truncate text-[14px] font-semibold">{o.item_name}</div><div className="text-[16px] font-bold">{baht(o.total)}</div><div className="text-[12px] text-neutral-600">{o.buyer_name} · {day(o.created_at)}</div></div>
+                                    <Tag tone={ORDER[o.status][0]} className="self-start">{ORDER[o.status][1]}</Tag>
                                 </div>
-                                <h2 className="text-lg font-bold text-neutral-900 mt-0.5">คำสั่งซื้อที่ขาย ({sellingOrders?.length ?? 0})</h2>
-                            </div>
-                        </div>
-
-                        {sellingOrders?.length === 0 ? (
-                            <div className="bg-white rounded-2xl border border-neutral-200 p-16 text-center text-neutral-400">
-                                ยังไม่มีคำสั่งซื้อที่ขาย
-                            </div>
-                        ) : (
-                            <div className="space-y-3">
-                                {sellingOrders.map((o) => (
-                                    <SellingOrderRow key={o.id} order={o} />
-                                ))}
-                            </div>
-                        )}
-                    </>
-                )}
+                                {o.status === 'pending_shipment' && <Btn size="sm" className="mt-3 w-full" onClick={() => router.patch(route('orders.advance', o.id), {}, opts)}>แจ้งว่าจัดส่งแล้ว</Btn>}
+                                {o.status === 'shipping' && <p className="mt-3 text-[12.5px] text-neutral-600">จะได้รับเงินเมื่อผู้ซื้อยืนยันรับสินค้า</p>}
+                            </Card>
+                        ))}
+                    </div>
+                ) : <Empty icon={Package} title="ยังไม่มีคำสั่งซื้อ" />}
             </div>
-        </StealthTradeLayout>
+        </AccountLayout>
     );
 }

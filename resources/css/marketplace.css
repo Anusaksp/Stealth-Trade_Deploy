@@ -9,3 +9,7 @@ select option {
     color: #1f2937;
     background-color: #ffffff;
 }
+
+/* แถวชิปเลื่อนแนวนอน: ซ่อน scrollbar */
+.no-scrollbar { scrollbar-width: none; }
+.no-scrollbar::-webkit-scrollbar { display: none; }

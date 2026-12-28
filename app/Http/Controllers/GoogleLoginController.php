@@ -46,7 +46,9 @@ class GoogleLoginController extends Controller
 
         } catch (\Exception $e) {
             // ถ้าพังให้กลับไปหน้า Login
-            dd($e->getMessage());
+            report($e);
+
+            return redirect()->route('login')->withErrors(['email' => 'เข้าสู่ระบบด้วย Google ไม่สำเร็จ กรุณาลองใหม่']);
         }
     }
 }

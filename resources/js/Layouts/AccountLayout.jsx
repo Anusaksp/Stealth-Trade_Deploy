@@ -1,70 +1,53 @@
 import { Link } from '@inertiajs/react';
+import { ChevronLeft, ChevronRight, LogOut, MapPin, MessageCircle, Package, Settings, Store, User, Wallet } from 'lucide-react';
 import StealthTradeLayout from '@/Layouts/StealthTradeLayout';
+import { cx } from '@/Components/ui';
 
-const MENU = [
-    { key: 'profile', label: 'โปรไฟล์', icon: 'person', href: 'account.profile' },
-    { key: 'orders', label: 'คำสั่งซื้อ', icon: 'receipt_long', href: 'account.orders' },
-    { key: 'addresses', label: 'ที่อยู่จัดส่ง', icon: 'location_on', href: 'account.addresses' },
+export const ACCOUNT_MENU = [
+    { key: 'orders', label: 'คำสั่งซื้อของฉัน', icon: Package, href: 'account.orders' },
+    { key: 'items', label: 'สินค้าของฉัน', icon: Store, href: 'account.items' },
+    { key: 'messages', label: 'ข้อความ', icon: MessageCircle, href: 'chat.index' },
+    { key: 'addresses', label: 'ที่อยู่จัดส่ง', icon: MapPin, href: 'account.addresses' },
+    { key: 'wallet', label: 'Wallet', icon: Wallet, href: 'wallet.index' },
+    { key: 'settings', label: 'ตั้งค่าบัญชี', icon: Settings, href: 'profile.edit' },
 ];
 
-export default function AccountLayout({ children, active, title = 'โปรไฟล์ของฉัน', subtitle = 'จัดการข้อมูลส่วนตัวและที่อยู่จัดส่ง' }) {
+export function AccountMenu({ active, extra = {} }) {
+    const row = 'flex w-full items-center gap-3 py-3.5 text-left text-[14px] lg:rounded-xl lg:px-3 lg:py-2.5';
+    return (
+        <nav aria-label="บัญชีของฉัน" className="divide-y divide-neutral-100 lg:divide-y-0">
+            <Link href={route('account.profile')} className={cx(row, 'hidden lg:flex', active === 'profile' ? 'bg-neutral-100 font-bold' : 'hover:bg-neutral-50')}><User size={18} /> บัญชีของฉัน</Link>
+            {ACCOUNT_MENU.map(({ key, label, icon: Icon, href }) => (
+                <Link key={key} href={route(href)} className={cx(row, active === key ? 'lg:bg-neutral-100 font-bold' : 'font-medium hover:bg-neutral-50')}>
+                    <Icon size={18} /> <span className="flex-1">{label}</span>
+                    {extra[key] && <span className="text-[13px] font-normal text-neutral-500">{extra[key]}</span>}
+                    <ChevronRight size={16} className="text-neutral-500 lg:hidden" />
+                </Link>
+            ))}
+            <Link href={route('logout')} method="post" as="button" className={cx(row, 'text-red-700 hover:bg-neutral-50')}><LogOut size={18} /> ออกจากระบบ</Link>
+        </nav>
+    );
+}
+
+export default function AccountLayout({ children, active, title, subtitle, action }) {
     return (
         <StealthTradeLayout>
-            <div className="mx-auto w-full max-w-6xl px-4 py-6">
-                {/* Banner */}
-                <div className="bg-neutral-200 border border-neutral-300 rounded-2xl px-6 py-6 mb-6">
-                    <h1 className="text-2xl font-bold text-neutral-900">{title}</h1>
-                    <p className="text-sm text-neutral-500 mt-1">{subtitle}</p>
-                </div>
-
-                <div className="flex flex-col md:flex-row gap-6">
-                    {/* Sidebar */}
-                    <aside className="md:w-60 shrink-0 md:self-start md:sticky md:top-24">
-                        <div className="bg-white rounded-2xl border border-neutral-200 shadow-sm p-3">
-                            <div className="text-[11px] font-semibold uppercase tracking-[0.12em] text-neutral-400 px-3 pt-1.5 pb-2.5">
-                                บัญชีของฉัน
+            <div className="mx-auto w-full max-w-6xl px-4 py-6 text-neutral-950 lg:flex lg:gap-8 lg:py-10">
+                <aside className="hidden w-60 shrink-0 self-start rounded-2xl border border-neutral-200/80 bg-white p-2 lg:sticky lg:top-24 lg:block"><AccountMenu active={active} /></aside>
+                <div className="min-w-0 flex-1">
+                    {active !== 'profile' && (
+                        <Link href={route('account.profile')} className="mb-3 inline-flex items-center gap-1 text-[13px] text-neutral-600 lg:hidden"><ChevronLeft size={15} /> บัญชีของฉัน</Link>
+                    )}
+                    {(title || action) && (
+                        <div className="mb-5 flex items-start justify-between gap-3">
+                            <div>
+                                <h1 className="text-[22px] font-bold lg:text-[26px]">{title}</h1>
+                                {subtitle && <p className="mt-0.5 text-[13px] text-neutral-600">{subtitle}</p>}
                             </div>
-                            <nav className="flex md:flex-col gap-1 overflow-x-auto pb-1 md:pb-0 md:overflow-visible">
-                                {MENU.map((m) => {
-                                    const isActive = active === m.key;
-
-                                    if (m.disabled) {
-                                        return (
-                                            <div
-                                                key={m.key}
-                                                className="flex shrink-0 whitespace-nowrap items-center gap-3 px-3 py-2.5 rounded-xl text-sm text-neutral-300 cursor-not-allowed select-none"
-                                                title="เร็ว ๆ นี้"
-                                            >
-                                                <span className="material-symbols-outlined text-[20px]">{m.icon}</span>
-                                                {m.label}
-                                            </div>
-                                        );
-                                    }
-
-                                    return (
-                                        <Link
-                                            key={m.key}
-                                            href={route(m.href)}
-                                            className={`relative flex shrink-0 whitespace-nowrap items-center gap-3 px-3 py-2.5 rounded-xl text-sm transition-colors ${
-                                                isActive ? 'font-bold text-neutral-900' : 'text-neutral-500 hover:text-neutral-900'
-                                            }`}
-                                        >
-                                            {isActive && (
-                                                <span className="absolute left-0 top-1/2 -translate-y-1/2 h-6 w-1 bg-black rounded-full" />
-                                            )}
-                                            <span className={`material-symbols-outlined text-[20px] ${isActive ? 'text-neutral-900' : 'text-neutral-400'}`}>
-                                                {m.icon}
-                                            </span>
-                                            {m.label}
-                                        </Link>
-                                    );
-                                })}
-                            </nav>
+                            {action}
                         </div>
-                    </aside>
-
-                    {/* Content */}
-                    <div className="flex-1 min-w-0">{children}</div>
+                    )}
+                    {children}
                 </div>
             </div>
         </StealthTradeLayout>

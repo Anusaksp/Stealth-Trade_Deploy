@@ -23,6 +23,7 @@ class Order extends Model
         'total',
         'status',
         'shipping_address_id',
+        'completed_at',
     ];
 
     protected function casts(): array
@@ -31,6 +32,7 @@ class Order extends Model
             'item_price' => 'decimal:2',
             'total' => 'decimal:2',
             'points_used' => 'integer',
+            'completed_at' => 'datetime',
         ];
     }
 
@@ -66,8 +68,9 @@ class Order extends Model
             'item_image' => $this->item_image,
             'points_used' => $this->points_used,
             'total' => $this->total,
-            'seller_name' => $this->seller?->profile?->display_name ?: $this->seller?->name,
-            'buyer_name' => $this->buyer?->profile?->display_name ?: $this->buyer?->name,
+            'seller_name' => $this->seller?->shopName(),
+            // ผู้ขายเห็นเพียงนามแฝงของผู้ซื้อ
+            'buyer_name' => 'ผู้ซื้อ #B-'.$this->buyer_id,
             'created_at' => $this->created_at?->toISOString(),
         ];
     }
