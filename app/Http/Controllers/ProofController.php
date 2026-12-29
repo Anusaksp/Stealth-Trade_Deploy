@@ -61,6 +61,8 @@ class ProofController extends Controller
                 ['key' => 'back', 'label' => 'ด้านหลัง', 'short' => 'หลัง', 'required' => true],
                 ['key' => 'left', 'label' => 'ด้านซ้าย', 'short' => 'ซ้าย', 'required' => true],
                 ['key' => 'right', 'label' => 'ด้านขวา', 'short' => 'ขวา', 'required' => true],
+                ['key' => 'top', 'label' => 'ด้านบน', 'short' => 'บน', 'required' => false],
+                ['key' => 'bottom', 'label' => 'ด้านล่าง', 'short' => 'ล่าง', 'required' => false],
             ],
             'state' => $this->captureState($proof),
             'urls' => [
@@ -84,7 +86,7 @@ class ProofController extends Controller
     {
         $this->own($item);
 
-        return $this->savePhoto($request, $this->draft($item), ProofRequest::ANGLES);
+        return $this->savePhoto($request, $this->draft($item), ProofRequest::ALL_ANGLES);
     }
 
     public function submit(Item $item, ProofScorer $scorer, AiProofJudge $judge): RedirectResponse
@@ -94,8 +96,15 @@ class ProofController extends Controller
         $proof = $this->draft($item)->load(['photos', 'item.images']);
 
         if (array_diff(ProofRequest::ANGLES, $proof->photos->pluck('angle')->all())) {
-            return back()->with('error', 'ต้องถ่ายให้ครบ 4 ด้านก่อนส่ง');
+            return back()->with('error', 'ต้องถ่ายหน้า หลัง ซ้าย ขวา ให้ครบก่อนส่ง');
         }
+
+        // รูปบน/ล่างไม่บังคับ ใบที่ค้างจากรหัสเก่าจึงตัดทิ้ง ไม่ให้ทำให้ทั้งคำขอดูผิด
+        foreach ($proof->photos->whereIn('angle', ProofRequest::EXTRA_ANGLES)->where('code', '!=', $proof->code) as $stale) {
+            Storage::delete($stale->path);
+            $stale->delete();
+        }
+        $proof->load('photos');
 
         [$score, $detail] = $scorer->score($proof);
         $proof->update([

@@ -191,17 +191,18 @@ export default function Camera({ title, label, hint, shots, state: initial, urls
                 </div>
                 {message && <p role="alert" className="rounded-xl bg-red-700 px-4 py-2.5 text-center text-[13px]">{message}</p>}
 
-                <div className="no-scrollbar shrink-0 overflow-x-auto"><div className="mx-auto flex w-max gap-2">
+                <div className="no-scrollbar shrink-0 overflow-x-auto"><div className={shots.length > 4 ? 'grid grid-cols-6 gap-1.5' : 'mx-auto flex w-max gap-2'}>
                     {shots.map((s) => {
                         const p = photoOf(s.key);
                         return (
-                            <button key={s.key} type="button" aria-current={s.key === current} onClick={() => choose(s.key)} className={cx('flex min-h-[38px] shrink-0 items-center gap-1 rounded-full px-3.5 text-[13px] font-semibold', s.key === current ? 'bg-white text-neutral-950' : 'bg-neutral-800', !s.required && !p && 'border border-dashed border-neutral-500 bg-transparent')}>
+                            <button key={s.key} type="button" aria-current={s.key === current} onClick={() => choose(s.key)} className={cx('flex min-h-[38px] shrink-0 items-center justify-center gap-1 rounded-full text-[13px] font-semibold', shots.length > 4 ? 'px-1' : 'px-3.5', s.key === current ? 'bg-white text-neutral-950' : 'bg-neutral-800', !s.required && !p && 'border border-dashed border-neutral-500 bg-transparent')}>
                                 {p && (p.code_ok ? <Check size={13} /> : <X size={13} className="text-red-500" />)}{!s.required && !p && '+ '}{s.short}
                             </button>
                         );
                     })}
                 </div></div>
 
+                {review && complete && shots.some((s) => !s.required && !photoOf(s.key)) && <p className="text-center text-[13px] text-neutral-300">ครบแล้ว ส่งได้เลย จะถ่ายมุมบนกับล่างเพิ่มก็ได้</p>}
                 {review ? (
                     <div className="flex gap-2">
                         <button type="button" disabled={busy} onClick={() => setReview(false)} className="flex-1 rounded-full border border-neutral-600 py-3.5 text-[15px] font-semibold">ถ่ายใหม่</button>

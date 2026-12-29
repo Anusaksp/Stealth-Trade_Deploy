@@ -15,7 +15,13 @@ class ProofRequest extends Model
     public const APPROVED = 'approved';
     public const REJECTED = 'rejected';
 
+    /** บังคับถ่ายครบ */
     public const ANGLES = ['front', 'back', 'left', 'right'];
+
+    /** ถ่ายเพิ่มได้ ไม่บังคับ */
+    public const EXTRA_ANGLES = ['top', 'bottom'];
+
+    public const ALL_ANGLES = [...self::ANGLES, ...self::EXTRA_ANGLES];
 
     public const REASONS = [
         'R1' => 'รูปไม่ครบมุม',

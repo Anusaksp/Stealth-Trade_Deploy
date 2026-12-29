@@ -6,7 +6,14 @@ export const ANGLES = [
     { key: 'left', label: 'ด้านซ้าย', short: 'ซ้าย' },
     { key: 'right', label: 'ด้านขวา', short: 'ขวา' },
 ];
-export const angleLabel = (key) => ANGLES.find((a) => a.key === key)?.short ?? (key === 'defect' ? 'ตำหนิ' : key?.replace('shot', 'รูป '));
+// มุมที่ถ่ายเพิ่มได้ และ "ตำหนิ" จากคำขอรุ่นเก่า
+const EXTRA = { top: 'บน', bottom: 'ล่าง', defect: 'ตำหนิ' };
+export const angleLabel = (key) => ANGLES.find((a) => a.key === key)?.short ?? EXTRA[key] ?? key?.replace('shot', 'รูป ');
+/** เช่น "4/4 ด้าน" หรือ "4/4 ด้าน · เพิ่ม 2" */
+export const sidesText = (photos) => {
+    const sides = photos.filter((p) => ANGLES.some((a) => a.key === p.angle)).length;
+    return `${sides}/4 ด้าน${photos.length > sides ? ` · เพิ่ม ${photos.length - sides}` : ''}`;
+};
 
 export const baht = (n) => '฿' + Number(n ?? 0).toLocaleString('th-TH', { maximumFractionDigits: 2 });
 export const num = (n) => Number(n ?? 0).toLocaleString('th-TH', { maximumFractionDigits: 2 });

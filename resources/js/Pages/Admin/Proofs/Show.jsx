@@ -4,7 +4,7 @@ import { Bot, Check, ChevronLeft, Clock, Info, Lock, TriangleAlert, X } from 'lu
 import AdminLayout from '@/Layouts/AdminLayout';
 import AiProgress from '@/Components/AiProgress';
 import { Btn, Card, cx, Eyebrow, inputCls, Lightbox, LivePhoto, Tag, Thumb } from '@/Components/ui';
-import { angleLabel, baht, clock, dayTime } from '@/utils/constants';
+import { angleLabel, baht, clock, dayTime, sidesText } from '@/utils/constants';
 
 const AI = { approve: ['green', 'ผ่าน'], reject: ['red', 'ไม่ผ่าน'], unsure: ['amber', 'ไม่แน่ใจ'] };
 const LABELS = [['yes', 'ตรง'], ['unsure', 'ไม่แน่ใจ'], ['no', 'ไม่ตรง']];
@@ -17,7 +17,6 @@ export default function Show({ proof, item, seller, own, reasons, passMark, queu
     const retry = useForm({});
     const aiBusy = retry.processing || (proof.status === 'pending' && proof.ai_status === 'running');
     const wrong = proof.photos.filter((p) => !p.code_ok);
-    const okAngles = proof.photos.filter((p) => p.code_ok && p.angle !== 'defect').length;
     const facts = [['ชื่อสินค้า', item.name], ['ราคา', baht(item.price)], ['หมวดหมู่', item.item_type], ['สภาพ', item.condition ?? '-'], ...(item.defects.length ? [['ตำหนิ', item.defects.join(', ')]] : []), ['ผู้ขาย', `${seller} (นามแฝง)`]];
     const seg = (on) => cx('flex flex-1 items-center justify-center gap-2 rounded-xl border py-2.5 text-[13px] font-semibold disabled:cursor-not-allowed', on ? 'border-neutral-950 bg-neutral-950 text-white' : 'border-neutral-200 hover:border-neutral-400 disabled:opacity-50');
     const reject = data.decision === 'reject';
@@ -38,8 +37,8 @@ export default function Show({ proof, item, seller, own, reasons, passMark, queu
                 <div className="space-y-4 lg:grid lg:grid-cols-[1fr_340px] lg:items-start lg:gap-5 lg:space-y-0">
                     <div className="space-y-4">
                         <Card>
-                            <div className="mb-3 flex items-center justify-between"><h2 className="text-[16px] font-bold">รูปพิสูจน์</h2><Tag tone={wrong.length ? 'red' : 'green'}>{okAngles}/4 มุม{wrong.length > 0 && ` · ${wrong.length} รูปรหัสไม่ตรง`}</Tag></div>
-                            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">{proof.photos.map((p) => <div key={p.id}><LivePhoto photo={p} label={angleLabel(p.angle)} onOpen={setZoom} /><div className="mt-0.5 text-[11px] text-neutral-500">ถ่ายเมื่อ {clock(p.taken_at)}</div></div>)}</div>
+                            <div className="mb-3 flex items-center justify-between"><h2 className="text-[16px] font-bold">รูปพิสูจน์</h2><Tag tone={wrong.length ? 'red' : 'green'}>{sidesText(proof.photos.filter((p) => p.code_ok))}{wrong.length > 0 && ` · ${wrong.length} รูปรหัสไม่ตรง`}</Tag></div>
+                            <div className={cx('grid grid-cols-2 gap-3', proof.photos.length > 4 ? 'sm:grid-cols-3' : 'sm:grid-cols-4')}>{proof.photos.map((p) => <div key={p.id}><LivePhoto photo={p} label={angleLabel(p.angle)} onOpen={setZoom} /><div className="mt-0.5 text-[11px] text-neutral-500">ถ่ายเมื่อ {clock(p.taken_at)}</div></div>)}</div>
                             <p className="mt-3 text-[12.5px] text-neutral-600">รหัสที่พิมพ์บนรูปต้องเป็น <b className="font-label text-neutral-950">{proof.code}</b> กดรูปเพื่อขยาย</p>
                         </Card>
                         <Card>

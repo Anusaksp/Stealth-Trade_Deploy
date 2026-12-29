@@ -4,7 +4,7 @@ import { Camera, Check, Clock, Copy, EyeOff, RotateCcw, ShieldCheck, ShieldX, Sm
 import StealthTradeLayout from '@/Layouts/StealthTradeLayout';
 import AiProgress from '@/Components/AiProgress';
 import { Btn, Card, cx, Eyebrow, Lightbox, LivePhoto, Tag, Thumb } from '@/Components/ui';
-import { angleLabel, baht, dayTime } from '@/utils/constants';
+import { angleLabel, baht, dayTime, sidesText } from '@/utils/constants';
 
 function CopyLink() {
     const [ok, setOk] = useState(false);
@@ -15,7 +15,7 @@ function CopyLink() {
 }
 
 function Start({ item, aiEnabled }) {
-    const steps = ['ถ่ายสดผ่านกล้องในเว็บ ครบ 4 ด้าน', 'ระบบพิมพ์รหัสยืนยันลงบนรูปทุกใบ', aiEnabled ? 'AI ตรวจให้ทันที ถ้าไม่แน่ใจทีมงานจะตรวจต่อใน 1-2 วัน' : 'ทีมงานตรวจและแจ้งผลใน 1-2 วัน'];
+    const steps = ['ถ่ายสดผ่านกล้องในเว็บ หน้า หลัง ซ้าย ขวา (เพิ่มบนกับล่างได้)', 'ระบบพิมพ์รหัสยืนยันลงบนรูปทุกใบ', aiEnabled ? 'AI ตรวจให้ทันที ถ้าไม่แน่ใจทีมงานจะตรวจต่อใน 1-2 วัน' : 'ทีมงานตรวจและแจ้งผลใน 1-2 วัน'];
     return (
         <>
             <Card className="flex items-center gap-3">
@@ -53,7 +53,6 @@ export default function Show({ item, proof, aiEnabled, canAppeal }) {
     const passed = proof?.status === 'approved';
     const failed = proof?.status === 'rejected';
     const okCodes = proof?.photos.every((p) => p.code_ok);
-    const four = proof?.photos.filter((p) => p.angle !== 'defect').length ?? 0;
     const steps = proof && [
         ['ส่งคำขอแล้ว', dayTime(proof.submitted_at), true],
         [proof.decided_by === 'ai' || waitingAi ? 'AI ตรวจสอบรูปถ่าย' : 'ทีมงานตรวจสอบรูปถ่าย', proof.reviewed_at ? dayTime(proof.reviewed_at) : waitingAi ? 'ใช้เวลาไม่เกิน 2 นาที' : 'ใช้เวลาประมาณ 1-2 วัน', !!proof.reviewed_at],
@@ -107,7 +106,7 @@ export default function Show({ item, proof, aiEnabled, canAppeal }) {
                         </div>
                         <div className="space-y-4">
                             <Card>
-                                <div className="mb-3 flex items-center justify-between"><h2 className="text-[16px] font-bold">รูปที่ส่งตรวจ</h2><Tag tone="black">{four}/4 มุม</Tag></div>
+                                <div className="mb-3 flex items-center justify-between"><h2 className="text-[16px] font-bold">รูปที่ส่งตรวจ</h2><Tag tone="black">{sidesText(proof.photos)}</Tag></div>
                                 <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-2">{proof.photos.map((p) => <LivePhoto key={p.id} photo={p} label={angleLabel(p.angle)} onOpen={setZoom} />)}</div>
                             </Card>
                             <Card>

@@ -18,8 +18,10 @@ class ProofScorer
     public function score(ProofRequest $proof): array
     {
         $proof->loadMissing(['photos', 'item.images']);
-        $photos = $proof->photos->whereIn('angle', ProofRequest::ANGLES);
+        $photos = $proof->photos->whereIn('angle', ProofRequest::ALL_ANGLES);
         $n = $photos->count();
+        $sides = $photos->whereIn('angle', ProofRequest::ANGLES)->count();
+        $extra = $n - $sides;
         $ok = $photos->where('code', $proof->code)->count();
 
         [$quality, $qualityNote] = $this->quality($photos);
@@ -27,7 +29,7 @@ class ProofScorer
         [$history, $historyNote] = $this->history($proof);
 
         $rows = [
-            ['label' => 'รูปครบมุม', 'note' => "{$n} จาก 4 มุม", 'got' => (int) round(25 * $n / 4), 'max' => 25],
+            ['label' => 'รูปครบมุม', 'note' => "{$sides} จาก 4 ด้าน".($extra ? " และถ่ายเพิ่ม {$extra}" : ''), 'got' => (int) round(25 * $sides / 4), 'max' => 25],
             ['label' => 'ลายน้ำรหัส', 'note' => "{$ok} จาก {$n} รูปตรง", 'got' => $n ? (int) round(20 * $ok / $n) : 0, 'max' => 20],
             ['label' => 'คุณภาพรูป', 'note' => $qualityNote, 'got' => $quality, 'max' => 20],
             ['label' => 'ใกล้เคียงรูปประกาศ', 'note' => $matchNote, 'got' => $match, 'max' => 25],

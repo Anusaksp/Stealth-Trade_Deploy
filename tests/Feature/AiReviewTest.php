@@ -41,13 +41,17 @@ class AiReviewTest extends TestCase
         return base64_decode('/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wgALCAABAAEBAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPxA=');
     }
 
-    private function submit(): ProofRequest
+    private function submit(array $extra = [], ?string $extraCode = null): ProofRequest
     {
         $proof = $this->item->proofRequests()->create(['seller_id' => $this->seller->id, 'status' => 'draft']);
         $proof->issueCode();
         foreach (ProofRequest::ANGLES as $a) {
             Storage::put("proofs/$a.jpg", $this->jpg());
             $proof->photos()->create(['angle' => $a, 'path' => "proofs/$a.jpg", 'code' => $proof->code, 'taken_at' => now()]);
+        }
+        foreach ($extra as $a) {
+            Storage::put("proofs/$a.jpg", $this->jpg());
+            $proof->photos()->create(['angle' => $a, 'path' => "proofs/$a.jpg", 'code' => $extraCode ?? $proof->code, 'taken_at' => now()]);
         }
         $this->actingAs($this->seller)->post("/items/{$this->item->id}/proof/submit");
 
@@ -212,6 +216,31 @@ class AiReviewTest extends TestCase
         $this->getJson("/proof-requests/{$proof->id}/ai-status")->assertJson(['status' => 'failed']);
         $this->getJson("/proof-requests/{$proof->id}/ai-status");
         $this->assertSame(1, $this->admin->notifications()->count());
+    }
+
+    public function test_top_and_bottom_are_optional_but_checked_when_sent(): void
+    {
+        $proof = $this->submit(['top', 'bottom']);
+        $this->assertStringContainsString('4 จาก 4 ด้าน และถ่ายเพิ่ม 2', $proof->score_detail[0]['note']);
+        $this->assertSame(25, $proof->score_detail[0]['got']);
+        $this->gemini($proof); // AI อ่านรหัสได้แค่ 4 จาก 6 รูป
+        $this->assertSame('pending', $proof->status);
+        Http::assertSent(fn ($r) => str_contains($r->body(), 'LIVE PROOF photo: top') && str_contains($r->body(), 'LIVE PROOF photo: bottom'));
+    }
+
+    public function test_six_readable_photos_are_approved(): void
+    {
+        $proof = $this->submit(['top', 'bottom']);
+        $this->gemini($proof, ['codes' => array_fill(0, 6, $proof->code)]);
+        $this->assertSame('approved', $proof->status);
+    }
+
+    public function test_stale_optional_photo_is_dropped(): void
+    {
+        $proof = $this->submit(['top'], 'ST-OLD1-AA');
+        $this->assertSame(4, $proof->photos()->count());
+        $this->gemini($proof);
+        $this->assertSame('approved', $proof->status);
     }
 
     public function test_daily_limit_sends_the_fourth_try_to_admin(): void
