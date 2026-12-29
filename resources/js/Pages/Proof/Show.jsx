@@ -2,6 +2,7 @@ import { Head, Link, router } from '@inertiajs/react';
 import { useEffect, useRef, useState } from 'react';
 import { Camera, Check, Clock, Copy, EyeOff, RotateCcw, ShieldCheck, ShieldX, Smartphone } from 'lucide-react';
 import StealthTradeLayout from '@/Layouts/StealthTradeLayout';
+import AiProgress from '@/Components/AiProgress';
 import { Btn, Card, cx, Eyebrow, Lightbox, LivePhoto, Tag, Thumb } from '@/Components/ui';
 import { angleLabel, baht, dayTime } from '@/utils/constants';
 
@@ -40,16 +41,14 @@ export default function Show({ item, proof, aiEnabled, canAppeal }) {
     const [zoom, setZoom] = useState(null);
     const waitingAi = proof?.status === 'pending' && ['queued', 'running'].includes(proof.ai_status);
     const asked = useRef(null);
+    const reload = () => router.reload({ only: ['proof', 'item', 'canAppeal', 'auth'] });
     useEffect(() => {
         if (!waitingAi) return undefined;
-        const reload = () => router.reload({ only: ['proof', 'item', 'canAppeal', 'auth'] });
         if (proof.ai_status === 'queued' && asked.current !== proof.id) {
             asked.current = proof.id;
             window.axios.post(route('proofs.ai', item.id)).catch(() => {}).finally(reload);
         }
-        // เปิดไว้หลายแท็บ หรือกลับเข้ามาระหว่างที่ AI กำลังตรวจ
-        const t = setInterval(reload, 6000);
-        return () => clearInterval(t);
+        return undefined;
     }, [waitingAi, proof?.id]);
     const passed = proof?.status === 'approved';
     const failed = proof?.status === 'rejected';
@@ -83,8 +82,9 @@ export default function Show({ item, proof, aiEnabled, canAppeal }) {
                                 <p className="mt-2 text-[14px] leading-relaxed">
                                     {passed && <>{item.name} ได้รับป้าย <b>พิสูจน์แล้ว {proof.score}%</b> และแสดงบนหน้าสินค้าแล้ว</>}
                                     {failed && <>เหตุผล: <b>{proof.reject_reason}</b>{proof.note && <span className="mt-1 block whitespace-pre-line">{proof.note}</span>}</>}
-                                    {!passed && !failed && (waitingAi ? 'เปิดหน้านี้ไว้สักครู่ ผลจะขึ้นเอง' : 'ทีมงานกำลังดูให้ สินค้ายังแสดงในตลาดตามปกติระหว่างรอผล')}
+                                    {!passed && !failed && (waitingAi ? 'ผลจะขึ้นที่หน้านี้เอง ไม่ต้องกดรีเฟรช' : 'ทีมงานกำลังดูให้ สินค้ายังแสดงในตลาดตามปกติระหว่างรอผล')}
                                 </p>
+                                {waitingAi && <div className="mt-4 rounded-xl bg-white/10 p-4"><AiProgress proofId={proof.id} onDone={reload} /></div>}
                                 <div className="mt-4 flex gap-2">
                                     {failed && item.status !== 'sold'
                                         ? <Btn size="sm" href={route('proofs.camera', item.id)} className="flex-1"><RotateCcw size={14} /> ถ่ายใหม่</Btn>

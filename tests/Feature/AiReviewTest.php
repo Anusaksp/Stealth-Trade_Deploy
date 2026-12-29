@@ -181,6 +181,39 @@ class AiReviewTest extends TestCase
         $this->post("/admin/proofs/{$proof->id}/ai")->assertStatus(409);
     }
 
+    public function test_progress_reports_real_stage_and_only_to_people_involved(): void
+    {
+        config(['services.gemini.model' => 'main', 'services.gemini.fallback' => ['spare']]);
+        $proof = $this->submit();
+        $url = "/proof-requests/{$proof->id}/ai-status";
+        $this->getJson($url)->assertJson(['status' => 'queued']);
+
+        $seen = [];
+        $ok = json_encode(['verdict' => 'reject', 'confidence' => 96, 'suspicious' => false, 'reject_reason' => 'R4', 'reason' => 'ไม่ตรง']);
+        Http::fake(function ($request) use (&$seen, $ok, $proof) {
+            $seen[] = app(\App\Services\AiProofJudge::class)->progress($proof->fresh())['stage'];
+
+            return str_contains($request->url(), '/main:')
+                ? Http::response([], 503)
+                : Http::response(['candidates' => [['content' => ['parts' => [['text' => $ok]]]]]]);
+        });
+        $this->postJson("/items/{$this->item->id}/proof/ai");
+        $this->assertSame(['ask', 'retry', 'spare'], $seen);
+        $this->getJson($url)->assertJson(['status' => 'done']);
+        $this->actingAs(User::factory()->create())->getJson($url)->assertForbidden();
+    }
+
+    public function test_interrupted_review_is_released_to_admin(): void
+    {
+        $proof = $this->submit();
+        $proof->update(['ai_status' => 'running', 'ai_reviewed_at' => now()]);
+        $this->getJson("/proof-requests/{$proof->id}/ai-status")->assertJson(['status' => 'running']);
+        $this->travel(5)->minutes();
+        $this->getJson("/proof-requests/{$proof->id}/ai-status")->assertJson(['status' => 'failed']);
+        $this->getJson("/proof-requests/{$proof->id}/ai-status");
+        $this->assertSame(1, $this->admin->notifications()->count());
+    }
+
     public function test_daily_limit_sends_the_fourth_try_to_admin(): void
     {
         for ($i = 0; $i < 3; $i++) {

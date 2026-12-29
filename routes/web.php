@@ -134,6 +134,7 @@ Route::middleware('auth')->group(function () {
 
 // รูปพิสูจน์/ชาเลนจ์: เข้าได้ทั้งผู้ใช้และแอดมิน แล้วตรวจสิทธิ์รายรูปใน controller
 Route::get('/proof-photos/{photo}', [ProofController::class, 'photo'])->middleware('auth:web,admin')->name('proof-photos.show');
+Route::get('/proof-requests/{proof}/ai-status', [ProofController::class, 'aiStatus'])->middleware('auth:web,admin')->name('proofs.ai-status');
 
 // ==========================================
 // หน้าแอดมิน (ล็อกอินแยกที่ /admin)

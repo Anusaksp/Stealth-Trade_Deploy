@@ -1,7 +1,8 @@
-import { Head, Link, useForm } from '@inertiajs/react';
+import { Head, Link, router, useForm } from '@inertiajs/react';
 import { useState } from 'react';
 import { Bot, Check, ChevronLeft, Clock, Info, Lock, TriangleAlert, X } from 'lucide-react';
 import AdminLayout from '@/Layouts/AdminLayout';
+import AiProgress from '@/Components/AiProgress';
 import { Btn, Card, cx, Eyebrow, inputCls, Lightbox, LivePhoto, Tag, Thumb } from '@/Components/ui';
 import { angleLabel, baht, clock, dayTime } from '@/utils/constants';
 
@@ -14,6 +15,7 @@ export default function Show({ proof, item, seller, own, reasons, passMark, queu
     const byAi = proof.decided_by === 'ai';
     const { data, setData, post, processing, errors } = useForm({ decision: null, match_label: proof.match_label, reject_reason: proof.reject_reason, note: byAi ? '' : proof.note ?? '' });
     const retry = useForm({});
+    const aiBusy = retry.processing || (proof.status === 'pending' && proof.ai_status === 'running');
     const wrong = proof.photos.filter((p) => !p.code_ok);
     const okAngles = proof.photos.filter((p) => p.code_ok && p.angle !== 'defect').length;
     const facts = [['ชื่อสินค้า', item.name], ['ราคา', baht(item.price)], ['หมวดหมู่', item.item_type], ['สภาพ', item.condition ?? '-'], ...(item.defects.length ? [['ตำหนิ', item.defects.join(', ')]] : []), ['ผู้ขาย', `${seller} (นามแฝง)`]];
@@ -54,8 +56,17 @@ export default function Show({ proof, item, seller, own, reasons, passMark, queu
                         {(proof.ai_decision || proof.ai_status) && (
                             <Card>
                                 <div className="flex items-center justify-between"><h2 className="flex items-center gap-2 text-[15px] font-bold"><Bot size={18} /> ความเห็นของ AI</h2>{proof.ai_decision && <Tag tone={AI[proof.ai_decision][0]}>{AI[proof.ai_decision][1]} · มั่นใจ {proof.ai_confidence}%</Tag>}</div>
-                                <p className="mt-2 text-[13.5px] leading-relaxed text-neutral-700">{proof.ai_reason || (proof.ai_status === 'failed' ? 'เรียก AI ไม่สำเร็จ คำขอนี้จึงต้องให้คนตรวจ' : proof.ai_decision ? 'AI ไม่ได้ให้เหตุผล' : 'AI กำลังตรวจหรือรอตรวจ คุณตัดสินก่อนได้เลย')}</p>
-                                {proof.can_retry_ai && <Btn size="sm" variant="outline" className="mt-3 w-full" disabled={retry.processing} onClick={() => retry.post(route('admin.proofs.ai', proof.id), { preserveScroll: true })}>{retry.processing ? 'AI กำลังตรวจ รอสักครู่...' : 'ให้ AI ตรวจอีกครั้ง'}</Btn>}
+                                {aiBusy ? (
+                                    <div className="mt-3 rounded-xl bg-neutral-100 p-4">
+                                        {/* กดสั่งเอง: หน้านี้เปลี่ยนให้เองเมื่อเสร็จ, คนอื่นสั่ง: โหลดผลใหม่เมื่อเสร็จ */}
+                                        <AiProgress proofId={proof.id} onDone={retry.processing ? undefined : () => router.reload()} />
+                                    </div>
+                                ) : (
+                                    <>
+                                        <p className="mt-2 text-[13.5px] leading-relaxed text-neutral-700">{proof.ai_reason || (proof.ai_status === 'failed' ? 'เรียก AI ไม่สำเร็จ คำขอนี้จึงต้องให้คนตรวจ' : proof.ai_decision ? 'AI ไม่ได้ให้เหตุผล' : 'AI ยังไม่ได้เริ่มตรวจ คุณตัดสินเองได้เลย')}</p>
+                                        {proof.can_retry_ai && <Btn size="sm" variant="outline" className="mt-3 w-full" onClick={() => retry.post(route('admin.proofs.ai', proof.id), { preserveScroll: true })}>{proof.ai_status === 'failed' ? 'ให้ AI ตรวจอีกครั้ง' : 'ให้ AI ตรวจตอนนี้'}</Btn>}
+                                    </>
+                                )}
                             </Card>
                         )}
                         <Card>
@@ -86,7 +97,7 @@ export default function Show({ proof, item, seller, own, reasons, passMark, queu
                                         <textarea id="note" rows={3} maxLength={500} value={data.note} onChange={(e) => setData('note', e.target.value)} placeholder="เช่น รูปด้านซ้ายใช้รหัสเก่า กรุณาถ่ายใหม่" className={inputCls} />
                                     </fieldset>
                                 )}
-                                <Btn className="mt-4 w-full" disabled={processing || !data.decision || !data.match_label || (reject && !data.reject_reason)} onClick={() => post(route('admin.proofs.decide', proof.id))}>{reject ? 'ยืนยันการตีกลับ' : 'ยืนยันอนุมัติ'}</Btn>
+                                <Btn className="mt-4 w-full" disabled={processing || retry.processing || !data.decision || !data.match_label || (reject && !data.reject_reason)} onClick={() => post(route('admin.proofs.decide', proof.id))}>{reject ? 'ยืนยันการตีกลับ' : 'ยืนยันอนุมัติ'}</Btn>
                             </Card>
                         ) : own && proof.status === 'pending' ? <Card className="text-[13px]">นี่คือสินค้าของคุณ ต้องให้แอดมินคนอื่นตรวจ</Card>
                             : proof.status === 'rejected' && <Card className="text-[13px]"><b>เหตุผล:</b> {reasons[proof.reject_reason]}{proof.note && <p className="mt-1">{proof.note}</p>}</Card>}

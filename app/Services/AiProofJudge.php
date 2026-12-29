@@ -6,11 +6,15 @@ use App\Models\Item;
 use App\Models\ProofRequest;
 use App\Models\User;
 use App\Notifications\AppNotice;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 
 /** สั่ง AI ตรวจคำขอ 1 รายการ แล้วบันทึกผล ใช้ทั้งตอนผู้ขายส่งและตอนแอดมินสั่งตรวจใหม่ */
 class AiProofJudge
 {
+    /** นานกว่าเวลาสูงสุดที่ AI ใช้จริง (ราว 2 นาที) */
+    private const STALE_MINUTES = 4;
+
     public function __construct(private GeminiProofReviewer $reviewer, private ProofScorer $scorer) {}
 
     /** @param string $from สถานะ AI ที่อนุญาตให้เริ่มได้ (queued | failed) @return bool ได้เริ่มตรวจหรือไม่ */
@@ -24,7 +28,9 @@ class AiProofJudge
         ignore_user_abort(true);
         set_time_limit(180);
 
-        $ai = $this->reviewer->review($proof);
+        $stage = fn (string $name) => rescue(fn () => Cache::put(self::stageKey($proof), $name, now()->addMinutes(10)));
+        $stage('prepare');
+        $ai = $this->reviewer->review($proof, $stage);
         [$decision, $reason] = $ai ? $this->reviewer->decide($proof, $ai) : [null, null];
         [$score, $detail] = $ai ? $this->scorer->withAi($proof, $ai) : [$proof->score, $proof->score_detail];
         if ($decision === 'approve' && $score < ProofScorer::PASS_MARK) {
@@ -73,6 +79,30 @@ class AiProofJudge
         }
 
         return true;
+    }
+
+    /** @return array{status:?string,stage:?string,seconds:int} ให้หน้าเว็บบอกได้ว่า AI ทำถึงไหน */
+    public function progress(ProofRequest $proof): array
+    {
+        // เซิร์ฟเวอร์รีสตาร์ตกลางทาง งานจะค้างที่ running ตลอดไป จึงปลดแล้วส่งต่อให้แอดมิน
+        if ($proof->ai_status === 'running' && $proof->ai_reviewed_at?->lt(now()->subMinutes(self::STALE_MINUTES))) {
+            $released = ProofRequest::whereKey($proof->id)->where('status', ProofRequest::PENDING)->where('ai_status', 'running')
+                ->update(['ai_status' => 'failed']);
+            $proof->refresh();
+            $released && $this->handToAdmin($proof);
+        }
+        $running = $proof->status === ProofRequest::PENDING && $proof->ai_status === 'running';
+
+        return [
+            'status' => $proof->status === ProofRequest::PENDING ? $proof->ai_status : 'done',
+            'stage' => $running ? rescue(fn () => Cache::get(self::stageKey($proof))) : null,
+            'seconds' => $running ? (int) abs(now()->diffInSeconds($proof->ai_reviewed_at)) : 0,
+        ];
+    }
+
+    private static function stageKey(ProofRequest $proof): string
+    {
+        return "proof-ai-stage:{$proof->id}";
     }
 
     public function handToAdmin(ProofRequest $proof): void

@@ -124,7 +124,19 @@ class ProofController extends Controller
     {
         $this->own($item);
         $proof = $item->proofRequests()->where('status', ProofRequest::PENDING)->latest('id')->first();
+
         return response()->json(['done' => $proof && $judge->run($proof, 'queued')]);
+    }
+
+    /** หน้าผู้ขายและแอดมินถามเป็นระยะว่า AI ทำถึงไหนแล้ว */
+    public function aiStatus(ProofRequest $proof, AiProofJudge $judge): JsonResponse
+    {
+        abort_unless(collect([auth('web')->user(), auth('admin')->user()])->filter()->contains(fn (User $u) => $proof->allows($u)), 403);
+
+        // คำขอนี้อาจแทรกก่อนหน้าผลโหลด อย่าให้กินข้อความแจ้งผลที่รอแสดงอยู่
+        session()->reflash();
+
+        return response()->json($judge->progress($proof));
     }
 
     /** ผู้ขายไม่เห็นด้วยกับ AI -> ส่งคำขอเดิมให้แอดมินดู (ครั้งเดียวต่อคำขอ) */

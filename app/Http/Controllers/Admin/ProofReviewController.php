@@ -136,11 +136,13 @@ class ProofReviewController extends Controller
             ->with('success', $proof->number().($approve ? ' อนุมัติแล้ว' : ' ตีกลับแล้ว'));
     }
 
-    /** สั่ง AI ตรวจใหม่ เมื่อรอบก่อนเรียกไม่ติด */
+    /** สั่ง AI ตรวจ เมื่อรอบก่อนเรียกไม่ติด หรือผู้ขายปิดหน้าไปก่อน AI เริ่ม */
     public function retryAi(ProofRequest $proof, AiProofJudge $judge): RedirectResponse
     {
         abort_unless($this->canRetryAi($proof), 409, 'สั่งตรวจใหม่ไม่ได้แล้ว');
-        $judge->run($proof, 'failed');
+        if (! $judge->run($proof, $proof->ai_status)) {
+            return redirect()->route('admin.proofs.show', $proof)->with('success', 'AI กำลังตรวจคำขอนี้อยู่แล้ว');
+        }
         $proof->refresh();
 
         return redirect()->route('admin.proofs.show', $proof)->with(...($proof->ai_status === 'failed'
@@ -150,7 +152,7 @@ class ProofReviewController extends Controller
 
     private function canRetryAi(ProofRequest $proof): bool
     {
-        return GeminiProofReviewer::enabled() && $proof->status === ProofRequest::PENDING && $proof->ai_status === 'failed';
+        return GeminiProofReviewer::enabled() && $proof->status === ProofRequest::PENDING && in_array($proof->ai_status, ['failed', 'queued'], true);
     }
 
     private function ai(ProofRequest $p): array

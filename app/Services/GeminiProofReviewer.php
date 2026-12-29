@@ -41,13 +41,15 @@ class GeminiProofReviewer
     }
 
     /** @return array<string,mixed>|null null = เรียกไม่สำเร็จหรือคำตอบใช้ไม่ได้ */
-    public function review(ProofRequest $proof): ?array
+    public function review(ProofRequest $proof, ?callable $stage = null): ?array
     {
+        $stage ??= fn (string $name) => null;
         $proof->loadMissing(['photos', 'item.images', 'item.itemType']);
 
         try {
             $contents = [['role' => 'user', 'parts' => $this->parts($proof)]];
-            $response = $this->callWithFallback($contents);
+            $response = $this->callWithFallback($contents, $stage);
+            $stage('conclude');
             if ($response->failed()) {
                 Log::warning('Gemini review failed', ['proof' => $proof->id, 'status' => $response->status(), 'error' => $response->json('error.message')]);
 
@@ -94,7 +96,7 @@ class GeminiProofReviewer
      * รุ่นหลักคนแน่น (503) ลองซ้ำ 1 ครั้ง ถ้าชนโควตา เงียบจนหมดเวลา หรือถูกปิด ข้ามไปรุ่นสำรองเลย
      * เวลารวมมีเพดาน เพราะผู้ขายกำลังรอผลบนหน้าจอ
      */
-    private function callWithFallback(array $contents): Response
+    private function callWithFallback(array $contents, callable $stage): Response
     {
         $deadline = microtime(true) + 100;
         $last = null;
@@ -105,6 +107,7 @@ class GeminiProofReviewer
                 if ($left < 5) {
                     break 2;
                 }
+                $stage($n ? 'spare' : ($try ? 'retry' : 'ask'));
                 try {
                     $last = $this->ask($model, $contents, min($n ? 40 : 25, $left));
                 } catch (ConnectionException $e) {
