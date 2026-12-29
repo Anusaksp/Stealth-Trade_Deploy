@@ -243,6 +243,51 @@ class AiReviewTest extends TestCase
         $this->assertSame('approved', $proof->status);
     }
 
+    public function test_admin_adjusts_factors_and_both_values_are_kept(): void
+    {
+        $proof = $this->submit();
+        $this->gemini($proof, ['match_score' => 80, 'quality_score' => 50]);
+        [$system, $detail] = [$proof->score, $proof->score_detail]; // 25 + 20 + 10 + 20 + 6
+        $this->assertSame(81, $system);
+        $url = "/admin/proofs/{$proof->id}/score";
+        $this->patch($url, ['factors' => [25, 20, 18, 24, 6]])->assertRedirect('/admin/login');
+
+        $this->actingAs($this->admin, 'admin');
+        $this->patch($url, ['factors' => [25, 20, 21, 24, 6]])->assertSessionHasErrors('factors.2'); // เต็ม 20
+        $this->patch($url, ['factors' => [25, 20]])->assertSessionHasErrors('factors');
+        $this->patch($url, ['factors' => [25, 20, 18, 24, 6], 'note' => 'เห็นของชัด'])->assertSessionHas('success');
+        $proof->refresh();
+        $this->assertSame([$system, 93, [25, 20, 18, 24, 6], $this->admin->id], [$proof->score, $proof->admin_score, $proof->admin_score_detail, $proof->admin_score_by]);
+        $this->assertSame($detail, $proof->score_detail);
+        $this->assertSame(93, $this->item->fresh()->proof_score);
+
+        $this->patch($url, ['factors' => [25, 20, 20, 25, 10]]);
+        $this->assertSame(99, $proof->fresh()->admin_score); // เต็มทุกข้อก็ไม่เกิน 99
+
+        $this->patch($url, ['factors' => null])->assertSessionHas('success');
+        $this->assertSame([$system, null, null], [$proof->fresh()->score, $proof->fresh()->admin_score, $proof->fresh()->admin_score_detail]);
+        $this->assertSame($system, $this->item->fresh()->proof_score);
+    }
+
+    public function test_score_set_while_waiting_is_used_on_approval_but_not_after_rejection(): void
+    {
+        $proof = $this->submit();
+        $url = "/admin/proofs/{$proof->id}/score";
+        $this->actingAs($this->admin, 'admin')->patch($url, ['factors' => [25, 20, 15, 20, 8]])->assertSessionHas('success');
+        $this->post("/admin/proofs/{$proof->id}/decide", ['decision' => 'approve', 'match_label' => 'yes']);
+        $this->assertSame(88, $this->item->fresh()->proof_score);
+
+        $proof->update(['status' => 'rejected']);
+        $this->patch($url, ['factors' => [25, 20, 20, 20, 10]])->assertSessionHas('error');
+        $this->assertSame(88, $proof->fresh()->admin_score);
+    }
+
+    public function test_system_score_never_reaches_one_hundred(): void
+    {
+        $proof = new ProofRequest(['score_detail' => [['label' => 'a', 'got' => 100, 'max' => 100]]]);
+        $this->assertSame(99, app(\App\Services\ProofScorer::class)->withAi($proof, ['quality_score' => 1, 'match_score' => 1])[0]);
+    }
+
     public function test_daily_limit_sends_the_fourth_try_to_admin(): void
     {
         for ($i = 0; $i < 3; $i++) {

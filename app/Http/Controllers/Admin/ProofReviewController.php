@@ -41,6 +41,7 @@ class ProofReviewController extends Controller
                 'cover_image' => $p->item?->images->first()?->path,
                 'seller' => $this->alias($p),
                 ...$this->ai($p),
+                'adjusted' => $p->admin_score !== null,
                 'own' => $p->seller_id === auth()->id(),
             ]),
         ]);
@@ -59,6 +60,12 @@ class ProofReviewController extends Controller
                 'match_label' => $proof->match_label,
                 ...$this->ai($proof),
                 'reviewable' => $proof->reviewable(),
+                'system_score' => $proof->score,
+                'admin_score' => $proof->admin_score,
+                'admin_score_detail' => $proof->admin_score_detail,
+                'admin_score_note' => $proof->admin_score_note,
+                'admin_score_at' => $proof->admin_score_at?->toISOString(),
+                'score_adjustable' => $proof->scoreAdjustable(),
                 'can_retry_ai' => $this->canRetryAi($proof),
                 'reject_reason' => $proof->reject_reason,
             ],
@@ -75,6 +82,7 @@ class ProofReviewController extends Controller
             'seller' => $this->alias($proof),
             'own' => $proof->seller_id === auth()->id(),
             'reasons' => ProofRequest::REASONS,
+            'maxScore' => ProofRequest::MAX_SCORE,
             'passMark' => ProofScorer::PASS_MARK,
             'queue' => ProofRequest::where('status', ProofRequest::PENDING)->count(),
         ]);
@@ -113,7 +121,7 @@ class ProofReviewController extends Controller
                 'reject_reason' => $approve ? null : $data['reject_reason'],
                 'note' => $data['note'] ?? null,
             ]);
-            $locked->item->setProof($approve ? Item::PROOF_VERIFIED : Item::PROOF_REJECTED, $locked->score);
+            $locked->item->setProof($approve ? Item::PROOF_VERIFIED : Item::PROOF_REJECTED, $locked->finalScore());
 
             return $overturned ? 'overturned' : ($confirmed ? 'confirmed' : 'decided');
         });
@@ -126,7 +134,7 @@ class ProofReviewController extends Controller
         // แอดมินยืนยันตามที่ AI ตัดสิน ผู้ขายรู้ผลนี้แล้ว ไม่ต้องแจ้งซ้ำ
         $done === 'confirmed' || $proof->seller->notify(new AppNotice('alert', $approve ? 'shield' : 'alert',
             ($done === 'overturned' ? 'ทีมงานเปลี่ยนผลตรวจ' : 'ผลตรวจ').": {$item->name} ".($approve ? 'ผ่าน' : 'ไม่ผ่าน'),
-            $approve ? "ได้รับป้ายพิสูจน์แล้ว {$proof->score}%" : ProofRequest::REASONS[$data['reject_reason']].' · ถ่ายใหม่แล้วส่งอีกครั้งได้',
+            $approve ? "ได้รับป้ายพิสูจน์แล้ว {$proof->fresh()->finalScore()}%" : ProofRequest::REASONS[$data['reject_reason']].' · ถ่ายใหม่แล้วส่งอีกครั้งได้',
             route('proofs.show', $item, false)));
 
         $next = ProofRequest::where('status', ProofRequest::PENDING)
@@ -134,6 +142,49 @@ class ProofReviewController extends Controller
 
         return ($next ? redirect()->route('admin.proofs.show', $next) : redirect()->route('admin.proofs.index'))
             ->with('success', $proof->number().($approve ? ' อนุมัติแล้ว' : ' ตีกลับแล้ว'));
+    }
+
+    /** ปรับคะแนนรายปัจจัย แล้วรวมเป็น % ที่ผู้ซื้อเห็น คะแนนของระบบยังเก็บไว้ ส่ง factors ว่าง = กลับไปใช้ของระบบ */
+    public function adjustScore(Request $request, ProofRequest $proof): RedirectResponse
+    {
+        abort_if($proof->seller_id === $request->user()->id, 403, 'ปรับคะแนนสินค้าของตัวเองไม่ได้');
+
+        $result = DB::transaction(function () use ($proof, $request) {
+            $locked = ProofRequest::whereKey($proof->id)->lockForUpdate()->first();
+            $rows = array_values($locked->score_detail ?? []);
+            if (! $rows || ! $locked->scoreAdjustable()) {
+                return false;
+            }
+
+            // เพดานของแต่ละข้อมาจากระบบ หน้าเว็บส่งเกินไม่ได้
+            $rules = ['factors' => ['present', 'nullable', 'array', 'list', 'size:'.count($rows)], 'note' => ['nullable', 'string', 'max:300']];
+            foreach ($rows as $i => $row) {
+                $rules["factors.$i"] = ['required_with:factors', 'integer', "between:0,{$row['max']}"];
+            }
+            $data = $request->validate($rules, ['factors.*' => 'คะแนนบางข้อเกินที่กำหนด']);
+
+            $factors = isset($data['factors']) ? array_map('intval', $data['factors']) : null;
+            if ($factors === array_map('intval', array_column($rows, 'got'))) {
+                $factors = null; // เท่ากับที่ระบบให้ ไม่ถือว่าปรับ
+            }
+            $locked->update([
+                'admin_score' => $factors ? min(ProofRequest::MAX_SCORE, array_sum($factors)) : null,
+                'admin_score_detail' => $factors,
+                'admin_score_note' => $factors ? ($data['note'] ?? null) : null,
+                'admin_score_by' => $factors ? $request->user()->id : null,
+                'admin_score_at' => $factors ? now() : null,
+            ]);
+            if ($locked->status === ProofRequest::APPROVED) {
+                // เปลี่ยนเฉพาะตัวเลขบนป้าย วันที่พิสูจน์คงเดิม
+                $locked->item->forceFill(['proof_score' => $locked->finalScore()])->save();
+            }
+
+            return $locked;
+        });
+
+        return back()->with(...($result
+            ? ['success', $result->admin_score === null ? 'ใช้คะแนนของระบบ' : "ปรับคะแนนรวมเป็น {$result->admin_score}% แล้ว"]
+            : ['error', 'คำขอนี้ปรับคะแนนไม่ได้แล้ว']));
     }
 
     /** สั่ง AI ตรวจ เมื่อรอบก่อนเรียกไม่ติด หรือผู้ขายปิดหน้าไปก่อน AI เริ่ม */

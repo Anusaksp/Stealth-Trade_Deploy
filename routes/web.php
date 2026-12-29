@@ -150,6 +150,7 @@ Route::prefix('admin')->name('admin.')->group(function () {
         Route::get('/proofs', [ProofReviewController::class, 'index'])->name('proofs.index');
         Route::get('/proofs/{proof}', [ProofReviewController::class, 'show'])->name('proofs.show');
         Route::post('/proofs/{proof}/ai', [ProofReviewController::class, 'retryAi'])->name('proofs.ai');
+        Route::patch('/proofs/{proof}/score', [ProofReviewController::class, 'adjustScore'])->name('proofs.score');
         Route::post('/proofs/{proof}/decide', [ProofReviewController::class, 'decide'])->name('proofs.decide');
         Route::get('/orders', [ShippingController::class, 'index'])->name('orders.index');
         Route::get('/reports', [ReportController::class, 'index'])->name('reports.index');

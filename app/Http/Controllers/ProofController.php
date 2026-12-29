@@ -115,6 +115,7 @@ class ProofController extends Controller
             'ai_status' => GeminiProofReviewer::allows($proof) ? 'queued' : null,
             'ai_decision' => null, 'ai_confidence' => null, 'ai_reason' => null, 'ai_reviewed_at' => null,
             'decided_by' => null, 'appealed_at' => null, 'reviewed_at' => null, 'reject_reason' => null, 'note' => null,
+            'admin_score' => null, 'admin_score_detail' => null, 'admin_score_note' => null, 'admin_score_by' => null, 'admin_score_at' => null,
         ]);
         $item->setProof(Item::PROOF_PENDING);
 

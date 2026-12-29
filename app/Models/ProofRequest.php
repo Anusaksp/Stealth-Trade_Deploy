@@ -23,6 +23,9 @@ class ProofRequest extends Model
 
     public const ALL_ANGLES = [...self::ANGLES, ...self::EXTRA_ANGLES];
 
+    /** ไม่มีหลักฐานไหนยืนยันได้ 100% */
+    public const MAX_SCORE = 99;
+
     public const REASONS = [
         'R1' => 'รูปไม่ครบมุม',
         'R2' => 'รหัสลายน้ำไม่ตรง',
@@ -35,6 +38,7 @@ class ProofRequest extends Model
         'item_id', 'seller_id', 'status', 'score', 'score_detail', 'submitted_at',
         'reviewer_id', 'reviewed_at', 'match_label', 'reject_reason', 'note',
         'ai_status', 'ai_decision', 'ai_confidence', 'ai_reason', 'ai_reviewed_at', 'decided_by', 'appealed_at',
+        'admin_score', 'admin_score_detail', 'admin_score_note', 'admin_score_by', 'admin_score_at',
     ];
 
     protected function casts(): array
@@ -46,6 +50,8 @@ class ProofRequest extends Model
             'score_detail' => 'array',
             'ai_reviewed_at' => 'datetime',
             'appealed_at' => 'datetime',
+            'admin_score_at' => 'datetime',
+            'admin_score_detail' => 'array',
         ];
     }
 
@@ -62,10 +68,15 @@ class ProofRequest extends Model
     /** ผลล่าสุดที่ AI ตัดสินและยังมีผลกับสินค้าอยู่ (แอดมินกลับผลได้ / ผู้ขายขอให้ตรวจซ้ำได้) */
     public function isLiveAiDecision(): bool
     {
+        return $this->decided_by === 'ai' && $this->isLive();
+    }
+
+    /** ผลของคำขอนี้คือสิ่งที่แสดงบนสินค้าอยู่ตอนนี้ */
+    private function isLive(): bool
+    {
         $live = [self::APPROVED => Item::PROOF_VERIFIED, self::REJECTED => Item::PROOF_REJECTED][$this->status] ?? null;
 
-        return $this->decided_by === 'ai'
-            && $live !== null
+        return $live !== null
             && ! $this->item->trashed()
             && $this->item->proof_status === $live
             && ! static::where('item_id', $this->item_id)->where('id', '>', $this->id)->where('status', '!=', self::DRAFT)->exists();
@@ -74,6 +85,18 @@ class ProofRequest extends Model
     public function reviewable(): bool
     {
         return $this->status === self::PENDING || $this->isLiveAiDecision();
+    }
+
+    /** คะแนนที่ใช้แสดงจริง: คนปรับไว้ใช้ของคน ไม่งั้นใช้ของระบบ */
+    public function finalScore(): ?int
+    {
+        return $this->admin_score ?? $this->score;
+    }
+
+    /** ปรับได้ระหว่างรอตรวจ หรือเมื่อป้ายยังแสดงอยู่ */
+    public function scoreAdjustable(): bool
+    {
+        return $this->status === self::PENDING || ($this->status === self::APPROVED && $this->isLive());
     }
 
     public function number(): string
@@ -92,7 +115,7 @@ class ProofRequest extends Model
             'id' => $this->id,
             'number' => $this->number(),
             'status' => $this->status,
-            'score' => $this->score,
+            'score' => $this->finalScore(),
             'code' => $this->code,
             'code_expires_at' => $this->code_expires_at?->toISOString(),
             'submitted_at' => $this->submitted_at?->toISOString(),

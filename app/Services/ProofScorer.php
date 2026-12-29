@@ -7,7 +7,7 @@ use App\Models\ProofRequest;
 use Illuminate\Support\Facades\Storage;
 
 /**
- * คะแนนประกอบการตัดสิน (เต็ม 100) คำนวณจากกฎก่อน
+ * คะแนนประกอบการตัดสิน จาก 5 ปัจจัย (สูงสุด 99%) คำนวณจากกฎก่อน
  * แล้วแทนสองข้อที่ดูจากภาพด้วยผลของ AI ใน withAi() เมื่อเปิดใช้ Gemini
  */
 class ProofScorer
@@ -36,7 +36,7 @@ class ProofScorer
             ['label' => 'ประวัติร้าน', 'note' => $historyNote, 'got' => $history, 'max' => 10],
         ];
 
-        return [array_sum(array_column($rows, 'got')), $rows];
+        return [$this->total($rows), $rows];
     }
 
     /** เมื่อ AI ดูรูปแล้ว ใช้ผลที่ดูจากตัวสินค้าแทนการเดาจากโทนสี */
@@ -48,7 +48,12 @@ class ProofScorer
             default => $r,
         }, $proof->score_detail ?? []);
 
-        return [array_sum(array_column($rows, 'got')), $rows];
+        return [$this->total($rows), $rows];
+    }
+
+    private function total(array $rows): int
+    {
+        return min(ProofRequest::MAX_SCORE, (int) array_sum(array_column($rows, 'got')));
     }
 
     private function quality($photos): array

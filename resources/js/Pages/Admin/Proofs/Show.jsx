@@ -1,6 +1,6 @@
 import { Head, Link, router, useForm } from '@inertiajs/react';
 import { useState } from 'react';
-import { Bot, Check, ChevronLeft, Clock, Info, Lock, TriangleAlert, X } from 'lucide-react';
+import { Bot, Check, ChevronLeft, Clock, Info, SlidersHorizontal, TriangleAlert, X } from 'lucide-react';
 import AdminLayout from '@/Layouts/AdminLayout';
 import AiProgress from '@/Components/AiProgress';
 import { Btn, Card, cx, Eyebrow, inputCls, Lightbox, LivePhoto, Tag, Thumb } from '@/Components/ui';
@@ -9,7 +9,71 @@ import { angleLabel, baht, clock, dayTime, sidesText } from '@/utils/constants';
 const AI = { approve: ['green', 'ผ่าน'], reject: ['red', 'ไม่ผ่าน'], unsure: ['amber', 'ไม่แน่ใจ'] };
 const LABELS = [['yes', 'ตรง'], ['unsure', 'ไม่แน่ใจ'], ['no', 'ไม่ตรง']];
 
-export default function Show({ proof, item, seller, own, reasons, passMark, queue }) {
+/** คะแนน 5 ปัจจัยที่รวมเป็น % แอดมินปรับรายข้อได้ คะแนนของระบบไม่หาย */
+function ScorePanel({ proof, max, passMark, editable }) {
+    const system = proof.score_detail.map((r) => r.got);
+    const current = proof.admin_score_detail ?? system;
+    const [open, setOpen] = useState(false);
+    const { data, setData, patch, transform, processing, errors, clearErrors } = useForm({ factors: current, note: proof.admin_score_note ?? '' });
+    const shown = open ? data.factors : current;
+    const total = open ? Math.min(max, data.factors.reduce((a, b) => a + b, 0)) : proof.score;
+    const adjusted = proof.admin_score !== null;
+
+    const start = () => { clearErrors(); setData({ factors: current, note: proof.admin_score_note ?? '' }); setOpen(true); };
+    const save = (factors) => {
+        transform((d) => ({ note: d.note, factors }));
+        patch(route('admin.proofs.score', proof.id), { preserveScroll: true, preserveState: true, onSuccess: () => setOpen(false) });
+    };
+    const set = (i, v) => { clearErrors(); setData('factors', data.factors.map((x, n) => (n === i ? Math.max(0, Math.min(proof.score_detail[i].max, Math.round(Number(v) || 0))) : x))); };
+    const error = Object.values(errors)[0];
+
+    return (
+        <Card>
+            <div className="flex items-center justify-between"><Eyebrow>คะแนนความมั่นใจ</Eyebrow>{open ? <Tag tone="amber">กำลังปรับ</Tag> : adjusted && <Tag tone="black">แอดมินปรับ</Tag>}</div>
+            <div className="mt-1 flex items-baseline gap-3"><span aria-live="polite" className="text-[40px] font-bold leading-tight">{total}%</span><span className="text-[12px] text-neutral-600">{open || adjusted ? `ระบบคิดได้ ${proof.system_score}%` : `เกณฑ์แนะนำ ${passMark}%`}</span></div>
+            {!open && adjusted && <p className="text-[13px] text-neutral-600">ปรับเมื่อ {dayTime(proof.admin_score_at)}{proof.admin_score_note && <span className="block">เหตุผล: {proof.admin_score_note}</span>}</p>}
+            {editable && !open && proof.score_detail.length > 0 && (
+                <div className="mt-2 flex gap-2">
+                    <Btn size="sm" variant="outline" className="flex-1" onClick={start}><SlidersHorizontal size={14} /> ปรับคะแนน</Btn>
+                    {adjusted && <Btn size="sm" variant="ghost" disabled={processing} onClick={() => save(null)}>ใช้คะแนนระบบ</Btn>}
+                </div>
+            )}
+            <h3 className="mt-4 text-[12.5px] text-neutral-600">รวมจาก 5 ปัจจัย สูงสุด {max}%</h3>
+            <div className="mt-2 space-y-3">
+                {proof.score_detail.map((r, i) => {
+                    const changed = shown[i] !== system[i];
+                    return (
+                        <div key={r.label}>
+                            <div className="flex items-center justify-between gap-2 text-[13px]">
+                                <span><b>{r.label}</b> <span className="text-neutral-600">· {r.note}</span></span>
+                                {open
+                                    ? <span className="flex shrink-0 items-center gap-1 font-bold"><input type="number" min="0" max={r.max} value={shown[i]} onChange={(e) => set(i, e.target.value)} onFocus={(e) => e.target.select()} aria-label={`คะแนน${r.label}`} className="w-[54px] rounded-lg border-neutral-300 px-1.5 py-1 text-center text-[13px] font-bold focus:border-neutral-950 focus:ring-neutral-950" />/{r.max}</span>
+                                    : <b className="shrink-0">{shown[i]}/{r.max}</b>}
+                            </div>
+                            {open
+                                ? <input type="range" min="0" max={r.max} value={shown[i]} onChange={(e) => set(i, e.target.value)} aria-label={`เลื่อนปรับ${r.label}`} className="mt-1 w-full accent-neutral-950" />
+                                : <div className="mt-1.5 h-1.5 rounded-full bg-neutral-200"><div className="h-full rounded-full bg-neutral-950" style={{ width: `${(100 * shown[i]) / r.max}%` }} /></div>}
+                            {changed && <div className="mt-0.5 text-[11.5px] text-neutral-600">ระบบให้ {system[i]} · {shown[i] > system[i] ? 'เพิ่ม' : 'ลด'} {Math.abs(shown[i] - system[i])}</div>}
+                        </div>
+                    );
+                })}
+            </div>
+            {open && (
+                <div className="mt-4">
+                    <input value={data.note} maxLength={300} onChange={(e) => setData('note', e.target.value)} placeholder="เหตุผลที่ปรับ (ไม่บังคับ เห็นเฉพาะแอดมิน)" aria-label="เหตุผลที่ปรับ" className={cx(inputCls, '!py-2.5 !text-[13px]')} />
+                    {error && <p role="alert" className="mt-1 text-[12px] text-red-600">{error}</p>}
+                    <div className="mt-2.5 flex gap-2">
+                        <Btn size="sm" variant="ghost" onClick={() => setOpen(false)}>ยกเลิก</Btn>
+                        <Btn size="sm" className="flex-1" disabled={processing} onClick={() => save(data.factors)}>บันทึก {total}%</Btn>
+                    </div>
+                </div>
+            )}
+            <p className="mt-4 flex gap-2 rounded-xl bg-neutral-100 px-3 py-2.5 text-[12px] leading-relaxed text-neutral-700"><Info size={15} className="mt-0.5 shrink-0" /> ผู้ซื้อเห็นแค่ตัวเลขใหญ่ ส่วนคะแนนของระบบและที่แอดมินปรับเก็บไว้ทั้งคู่</p>
+        </Card>
+    );
+}
+
+export default function Show({ proof, item, seller, own, reasons, passMark, maxScore, queue }) {
     const [zoom, setZoom] = useState(null);
     const open = proof.reviewable && !own;
     const byAi = proof.decided_by === 'ai';
@@ -68,12 +132,7 @@ export default function Show({ proof, item, seller, own, reasons, passMark, queu
                                 )}
                             </Card>
                         )}
-                        <Card>
-                            <div className="flex justify-between"><Eyebrow>คะแนนอัตโนมัติ</Eyebrow><Tag><Lock size={11} /> อ่านอย่างเดียว</Tag></div>
-                            <div className="mt-1 flex items-baseline gap-3"><span className="text-[40px] font-bold leading-tight">{proof.score}%</span><span className="text-[12px] text-neutral-600">เกณฑ์แนะนำ {passMark}%</span></div>
-                            <div className="mt-2 space-y-3">{proof.score_detail.map((r) => <div key={r.label}><div className="flex justify-between gap-2 text-[13px]"><span><b>{r.label}</b> <span className="text-neutral-600">· {r.note}</span></span><b>{r.got}/{r.max}</b></div><div className="mt-1.5 h-1.5 rounded-full bg-neutral-200"><div className="h-full rounded-full bg-neutral-950" style={{ width: `${(100 * r.got) / r.max}%` }} /></div></div>)}</div>
-                            <p className="mt-4 flex gap-2 rounded-xl bg-neutral-100 px-3 py-2.5 text-[12px] leading-relaxed text-neutral-700"><Info size={15} className="mt-0.5 shrink-0" /> คะแนนช่วยประกอบการตัดสินเท่านั้น ถ้าอนุมัติ ผู้ซื้อจะเห็นคะแนนนี้บนป้าย</p>
-                        </Card>
+                        <ScorePanel proof={proof} max={maxScore} passMark={passMark} editable={proof.score_adjustable && !own} />
                         <Card>
                             <h2 className="mb-2 text-[15px] font-bold">ของในรูปตรงกับประกาศไหม</h2>
                             <div className="flex gap-2">{LABELS.map(([k, t]) => <button key={k} type="button" disabled={!open} aria-pressed={data.match_label === k} onClick={() => setData('match_label', k)} className={seg(data.match_label === k)}>{t}</button>)}</div>

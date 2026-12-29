@@ -36,7 +36,7 @@ export default function Index({ proofs, tab, pendingCount, aiCount }) {
                                                 {p.status === 'rejected' && <Tag tone="red">ตีกลับ: {p.reject_reason}</Tag>}
                                             </span>
                                         </span>
-                                        <b className="text-[18px]">{p.score}%</b><ChevronRight size={18} className="text-neutral-500" />
+                                        <span className="text-right"><b className="block text-[18px]">{p.score}%</b>{p.adjusted && <span className="text-[11px] text-neutral-500">แอดมินปรับ</span>}</span><ChevronRight size={18} className="text-neutral-500" />
                                     </Link>
                                 </li>
                             );

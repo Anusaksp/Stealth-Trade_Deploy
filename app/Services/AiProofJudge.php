@@ -60,7 +60,7 @@ class AiProofJudge
                     'reject_reason' => $reason,
                     'note' => $ok ? null : ($ai['reason'] ?: null),
                 ]);
-                $locked->item->setProof($ok ? Item::PROOF_VERIFIED : Item::PROOF_REJECTED, $score);
+                $locked->item->setProof($ok ? Item::PROOF_VERIFIED : Item::PROOF_REJECTED, $locked->finalScore());
             }
             $locked->save();
 
@@ -74,7 +74,7 @@ class AiProofJudge
             $ok = $final->status === ProofRequest::APPROVED;
             $item = $final->item;
             $item->user->notify(new AppNotice('alert', $ok ? 'shield' : 'alert', "ผลตรวจ: {$item->name} ".($ok ? 'ผ่าน' : 'ไม่ผ่าน'),
-                $ok ? "ได้รับป้ายพิสูจน์แล้ว {$score}%" : ProofRequest::REASONS[$reason].' · ถ่ายใหม่ หรือขอให้ทีมงานตรวจซ้ำได้',
+                $ok ? "ได้รับป้ายพิสูจน์แล้ว {$final->finalScore()}%" : ProofRequest::REASONS[$reason].' · ถ่ายใหม่ หรือขอให้ทีมงานตรวจซ้ำได้',
                 route('proofs.show', $item, false)));
         }
 

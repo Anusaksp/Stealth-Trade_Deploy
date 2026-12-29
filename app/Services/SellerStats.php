@@ -25,7 +25,7 @@ class SellerStats
         $proofs = ProofRequest::where('seller_id', $sellerId)
             ->where('status', '!=', ProofRequest::DRAFT)
             ->where('submitted_at', '>=', now()->subYear())
-            ->get(['status', 'score']);
+            ->get(['status', 'score', 'admin_score']);
         $answered = Challenge::where('seller_id', $sellerId)
             ->where('status', Challenge::ANSWERED)
             ->where('created_at', '>=', now()->subYear())
@@ -36,7 +36,7 @@ class SellerStats
             'sent' => $proofs->count(),
             'passed' => $approved->count(),
             'failed' => $proofs->where('status', ProofRequest::REJECTED)->count(),
-            'avg_score' => $approved->isEmpty() ? null : (int) round($approved->avg('score')),
+            'avg_score' => $approved->isEmpty() ? null : (int) round($approved->avg(fn ($p) => $p->finalScore())),
             'on_time' => self::onTimeRate($sellerId),
             'avg_minutes' => $answered->isEmpty()
                 ? null
