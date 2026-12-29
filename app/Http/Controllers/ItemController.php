@@ -240,9 +240,10 @@ class ItemController extends Controller
         $items = Item::where('user_id', $id)
             ->with(['images', 'itemType', 'user.profile'])
             ->latest()->get();
+        $challenged = Challenge::where('seller_id', $id)->selectRaw('item_id, count(*) as total')->groupBy('item_id')->pluck('total', 'item_id');
 
         return Inertia::render('Account/Items', [
-            'items' => $items->map->card()->values(),
+            'items' => $items->map(fn (Item $i) => [...$i->card(), 'challenges' => (int) ($challenged[$i->id] ?? 0)])->values(),
             'stats' => SellerStats::overview($id),
             'sellingOrders' => Order::where('seller_id', $id)->with(['seller.profile'])
                 ->latest()->get()->map->serialize(),

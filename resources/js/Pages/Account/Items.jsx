@@ -1,6 +1,6 @@
 import { Head, Link, router } from '@inertiajs/react';
 import { useState } from 'react';
-import { Check, ChevronRight, Clock, Ellipsis, ExternalLink, Package, Pencil, Plus, RotateCcw, ShieldCheck, Trash2 } from 'lucide-react';
+import { Camera, Check, ChevronRight, Clock, Ellipsis, ExternalLink, Package, Pencil, Plus, RotateCcw, ShieldCheck, Trash2 } from 'lucide-react';
 import AccountLayout from '@/Layouts/AccountLayout';
 import { Btn, Card, Chip, ChipRow, cx, Empty, Eyebrow, Tag, Thumb } from '@/Components/ui';
 import { baht, day } from '@/utils/constants';
@@ -44,6 +44,7 @@ function ItemRow({ item, showOrders, hasOrder }) {
                             {!(sold && hasOrder) && <button type="button" className={row} onClick={() => router.patch(route('account.items.status', item.id), { status: sold ? 'available' : 'sold' }, opts)}>{sold ? <><RotateCcw size={15} /> เปิดขายอีกครั้ง</> : <><Check size={15} /> ทำเครื่องหมายว่าขายแล้ว</>}</button>}
                             {!sold && <Link className={row} href={route('items.edit', item.id)}><Pencil size={15} /> แก้ไขสินค้า</Link>}
                             <Link className={row} href={route('items.show', item.id)}><ExternalLink size={15} /> ดูหน้าสินค้า</Link>
+                            {item.challenges > 0 && <Link className={row} href={route('challenges.item', item.id)}><Camera size={15} /> ดูชาเลนจ์ ({item.challenges})</Link>}
                             <button type="button" className={cx(row, 'text-red-700')} onClick={() => window.confirm(`ลบ "${item.name}" ออกจากร้าน?`) && router.delete(route('items.destroy', item.id), opts)}><Trash2 size={15} /> ลบสินค้า</button>
                         </div>
                     </>

@@ -1,6 +1,6 @@
 import { Head, Link, useForm } from '@inertiajs/react';
 import { useState } from 'react';
-import { Camera, ChevronRight, Clock, Lock } from 'lucide-react';
+import { Camera, ChevronLeft, ChevronRight, Clock, Lock } from 'lucide-react';
 import StealthTradeLayout from '@/Layouts/StealthTradeLayout';
 import { Btn, Card, checkCls, Eyebrow, inputCls, Lightbox, LivePhoto, Sheet, Tag, Thumb } from '@/Components/ui';
 import { angleLabel, baht, dayTime, remaining } from '@/utils/constants';
@@ -40,6 +40,7 @@ export default function Show({ challenge: c, item, isSeller, photos, declineOpti
         <StealthTradeLayout>
             <Head title="ชาเลนจ์" />
             <div className="mx-auto max-w-2xl space-y-4 px-4 py-6 text-neutral-950 lg:py-10">
+                {isSeller && <Link href={route('challenges.item', item.id)} className="inline-flex items-center gap-1 text-[13px] text-neutral-600 hover:text-neutral-950"><ChevronLeft size={15} /> ชาเลนจ์ทั้งหมดของสินค้านี้</Link>}
                 <div>
                     <Eyebrow>Challenge</Eyebrow>
                     <div className="mt-1 flex items-center justify-between gap-3"><h1 className="text-[22px] font-bold lg:text-[28px]">{isSeller ? 'ผู้ซื้อขอดูสินค้าเพิ่ม' : 'ชาเลนจ์ของคุณ'}</h1><Tag tone={tone}>{text}</Tag></div>

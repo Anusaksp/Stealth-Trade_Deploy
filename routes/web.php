@@ -86,6 +86,7 @@ Route::middleware('auth')->group(function () {
 
     // ชาเลนจ์ (ผู้ซื้อขอ -> ผู้ขายถ่ายตอบ)
     Route::post('/items/{item}/challenges', [ChallengeController::class, 'store'])->name('challenges.store');
+    Route::get('/items/{item}/challenges', [ChallengeController::class, 'forItem'])->withTrashed()->name('challenges.item');
     Route::get('/challenges/{challenge}', [ChallengeController::class, 'show'])->name('challenges.show');
     Route::get('/challenges/{challenge}/camera', [ChallengeController::class, 'camera'])->name('challenges.camera');
     Route::post('/challenges/{challenge}/code', [ChallengeController::class, 'code'])->name('challenges.code');

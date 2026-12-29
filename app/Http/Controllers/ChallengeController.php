@@ -7,6 +7,7 @@ use App\Models\Challenge;
 use App\Models\Item;
 use App\Models\User;
 use App\Notifications\AppNotice;
+use App\Services\BuyerStats;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -76,6 +77,33 @@ class ChallengeController extends Controller
             "ผู้ซื้อขอ \"{$challenge->body}\" · ตอบกลับภายใน 5 ชั่วโมง", route('challenges.show', $challenge, false)));
 
         return back()->with('success', 'ส่งชาเลนจ์แล้ว ผู้ขายจะตอบภายใน 5 ชั่วโมง');
+    }
+
+    /** ผู้ขายไล่ดูชาเลนจ์ทั้งหมดของสินค้าชิ้นเดียว */
+    public function forItem(Item $item): Response
+    {
+        $me = auth()->user();
+        abort_unless($item->user_id === $me->id, 403);
+        Challenge::expireOverdue();
+
+        $challenges = Challenge::where('item_id', $item->id)->latest('id')->limit(500)->get();
+        $stats = BuyerStats::for($challenges->pluck('buyer_id')->all(), $me->id);
+
+        // เปิดดูทั้งรายการแล้ว ถือว่าอ่านแจ้งเตือนของสินค้านี้แล้ว
+        $urls = $challenges->mapWithKeys(fn ($c) => [route('challenges.show', $c, false) => true]);
+        $me->unreadNotifications()->get()
+            ->filter(fn ($n) => ($n->data['category'] ?? null) === 'challenge_in' && $urls->has($n->data['url'] ?? ''))
+            ->each->markAsRead();
+
+        return Inertia::render('Challenges/Item', [
+            'item' => $item->load(['images', 'itemType', 'user.profile'])->card(),
+            'challenges' => $challenges->map(fn (Challenge $c) => [
+                ...collect($c->serialize())->only(['id', 'body', 'photo_count', 'status', 'due_at', 'created_at']),
+                'kind' => $c->kind,
+                'buyer' => 'ผู้ซื้อ #B-'.$c->buyer_id,
+                'stats' => $stats[$c->buyer_id],
+            ]),
+        ]);
     }
 
     public function show(Challenge $challenge): Response
